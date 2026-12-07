@@ -1,4 +1,42 @@
-# Supplied notebook and model comparison — October 30, 2026
+# EfficientNetV2S model update & confusion matrix (`dermasight_model (4).tflite`)
+
+## Summary
+
+`dermasight_model (4).tflite` replaces the previous 224×224 EfficientNet classifier across all four shipped asset locations (`efficientnet_ham10000.tflite`, `src/assets/models/efficientnet_ham10000.tflite`, `android/app/src/main/assets/efficientnet_ham10000.tflite`, and `android/app/src/main/res/raw/src_assets_models_efficientnet_ham10000.tflite`).
+
+- File length: **22,397,616 bytes**
+- SHA-256: `4d991007070c3793917d2181b18299fd7e05b12c1314cecedfd0b0506752466b`
+- TFLite format & ops: TFL3, **built-in operators only** (no Flex/Select TF ops)
+- Input tensor: `[1, 300, 300, 3]` `float32`, raw RGB `0–255` (graph begins with `MUL 0.0078125` and `ADD -1.0` from `tf.keras.applications.efficientnet_v2.preprocess_input`)
+- Output tensor: `[1, 7]` `float32` softmax in `AK, BCC, BKL, DF, MEL, NV, VASC` order
+
+## Supplied validation metrics & confusion matrix
+
+![EfficientNetV2S validation metrics](validation-metrics-efficientnetv2s.png)
+
+- Best Stratified Validation Accuracy: **87.30%**
+- Best Stratified Validation AUC: **97.91%**
+- Normalized Confusion Matrix Accuracy: **87.45%**
+
+![EfficientNetV2S normalized confusion matrix](confusion-matrix-efficientnetv2s.png)
+
+Per-class recall (diagonal) and notable off-diagonal confusions from the supplied normalized confusion matrix:
+
+| Ground Truth Class | Recall (%) | Notable Misclassifications |
+|---|---|---|
+| AK | 79.5% | 10.1% → BCC, 7.1% → BKL, 1.9% → MEL, 1.4% → NV |
+| BCC | 90.4% | 6.1% → AK, 1.3% → NV, 1.2% → MEL, 1.0% → BKL |
+| BKL | 79.8% | 7.1% → MEL, 5.7% → NV, 4.0% → BCC, 3.0% → AK |
+| DF | 88.4% | 2.6% → VASC, 1.9% each → AK, BCC, MEL, NV |
+| MEL | 81.9% | 12.4% → NV, 2.8% → BKL, 1.2% → BCC, 1.0% → AK |
+| NV | 90.8% | 5.1% → MEL, 1.9% → BKL, 1.2% → BCC |
+| VASC | 97.3% | 1.1% → NV, 0.5% each → AK, BCC, BKL |
+
+Note: As with the earlier export, these are stratified validation-set metrics from training evaluation, not prospective clinical validation on arbitrary user smartphone photos.
+
+---
+
+# Supplied notebook and model comparison — October 30, 2026 (Previous Export)
 
 ## Conclusion
 
