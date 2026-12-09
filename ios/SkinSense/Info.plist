@@ -25,6 +25,10 @@
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array><string>dermasight</string></array>
+		</dict>
+		<dict>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLSchemes</key>
@@ -46,6 +50,8 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>DermaSight uses the camera to capture skin lesion images for preliminary screening.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>DermaSight connects to the development account service on your Mac for sign-in and account creation.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>DermaSight uses photo access to select skin lesion images for preliminary screening.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

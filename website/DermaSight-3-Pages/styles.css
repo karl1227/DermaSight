@@ -144,3 +144,28 @@ footer {
     break-inside: avoid;
   }
 }
+
+.app-return {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding: 12px 20px;
+  background: #fff;
+  border-bottom: 1px solid #cce3e4;
+}
+.app-return a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 12px;
+  background: #087f83;
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+@media print {
+  .app-return {
+    display: none;
+  }
+}

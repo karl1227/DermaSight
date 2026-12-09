@@ -198,3 +198,26 @@ Auth-driven navigation changes fade in over 220 ms; native stack screens keep co
 Starting a new screening now resets the stack to Home → Patient Information, removing previous results/reports. Completed classification resets to Home → Result; the Result header and iPhone back gesture return to Home. Viewing a saved report from Result resets to Records → Report, so Back returns to Records. View History selects the Records tab explicitly. Retake keeps the entered screening context and symptoms but uses a fresh screening ID, preserving the already saved assessment. Onboarding and privacy completion reset to the dashboard so Back does not reopen those entry screens.
 
 The shared helpers are in `src/navigation/screeningFlow.ts`. Regression tests use the actual stack/tab routers to verify reset actions, parent routing, back destinations and retake identity preservation. Verification: all 23 app tests pass and TypeScript passes. Phone navigation has not been manually exercised during this change; existing scan storage and inference behavior are preserved.
+
+
+## Guest onboarding and local account connectivity — November 6, 2026
+
+Every newly created guest session persists `onboardingCompleted: false` in secure session storage. Finishing onboarding marks only that session complete. Restarting the same completed guest skips onboarding; exiting it and entering a new guest repeats the three slides. An interrupted onboarding resumes on restart. Existing legacy guest sessions retain access without a forced reset. Manual signup and newly created Google accounts keep account-specific pending/completed onboarding flags; ordinary returning login skips completed onboarding.
+
+Onboarding and device consent are separate: a guest with pending onboarding always sees the slides; afterward a device without recorded consent follows Landing → Medical Disclaimer → Privacy Consent. A device with consent returns to Home.
+
+For local development, run `npm run accounts:start` from the repository root. It loads `backend/.env` and binds the existing server to the local network, preserving `backend/data/auth.db`. Keep the Mac awake and the phone on the same LAN; allow DermaSight Local Network access in iOS Settings. Google verification uses the public Web client ID already in the backend configuration.
+
+The embedded debug build uses `http://Emmanuels-MacBook-Air.local:3001` rather than a stale Wi-Fi IP. Metro-served builds continue deriving the host from their bundle URL. This Mac-specific development endpoint is not a production hosting solution. Release authentication still requires a configured HTTPS endpoint. The host returns `/health` for reachability checks.
+
+
+## Brief opening notices — November 6, 2026
+
+Current introduction route: Onboarding (three slides) → Medical Disclaimer → Privacy & Data Consent → Home. This applies to every new guest session and newly created manual or Google account. A completed existing session/account continues directly to Home.
+
+Onboarding no longer clears the pending-introduction flag after its slides. Only the final Privacy Consent acceptance persists completion through `completeOnboarding`, after the device acknowledgment is saved. An interrupted introduction therefore cannot restore directly to Home. A save failure leaves the user on Privacy Consent and can be retried. The legacy Landing screen remains registered but is not part of the current introduction route.
+
+The opening notices use `IntroductionConsentScreen`: short plain-language points, two-step indicator, explicit checkboxes, and optional full-policy links. Settings policy screens and their content/design are unchanged.
+
+
+Latest ownership policy: guest screenings remain separate during manual signup, Google signup, login and session restoration. Automatic guest adoption is disabled, including legacy pending adoption journals. Previously transferred records are preserved; this change does not guess or undo historical ownership. Browser information pages include a dermasight://return link to reopen the installed app without resetting its current screen.

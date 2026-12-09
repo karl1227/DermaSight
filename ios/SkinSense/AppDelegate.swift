@@ -33,6 +33,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     return true
   }
   func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
+    // Reopen the app without resetting the screen or acknowledging consent.
+    if url.scheme == "dermasight" && url.host == "return" { return true }
     return GIDSignIn.sharedInstance.handle(url)
   }
 }

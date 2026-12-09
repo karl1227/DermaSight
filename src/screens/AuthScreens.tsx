@@ -327,7 +327,8 @@ export function SignUpScreen({ navigation }: Props) {
       )}
       {auth.state.status === 'guest' && !linking && (
         <Text style={s.notice}>
-          Your current guest screenings will be moved to your new account.
+          Guest screenings stay separate. Your new account starts with its own
+          screening history.
         </Text>
       )}
       {error ? (

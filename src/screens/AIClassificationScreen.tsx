@@ -18,6 +18,7 @@ import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList, ClassificationResult } from '../types';
 import { Colors, Typography, Spacing, Radius } from '../theme';
 import { runInference } from '../services/tfliteService';
+import Svg, { Circle } from 'react-native-svg';
 
 type Props = {
   navigation: NativeStackNavigationProp<RootStackParamList, 'AIClassification'>;
@@ -39,7 +40,7 @@ export const AIClassificationScreen: React.FC<Props> = ({
   } = route.params;
   const sourceImagePath = imagePath ?? imageUri;
 
-  const [progress, setProgress] = useState(0);
+  const [progress, setProgress] = useState(1);
   const [classificationResult, setClassificationResult] =
     useState<ClassificationResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,6 +52,8 @@ export const AIClassificationScreen: React.FC<Props> = ({
     height: diameter,
     borderRadius: diameter / 2,
   };
+  const ringRadius = (diameter - 6) / 2;
+  const ringCircumference = 2 * Math.PI * ringRadius;
   const [reduceMotion, setReduceMotion] = useState(true);
   const [foreground, setForeground] = useState(
     AppState.currentState === 'active',
@@ -117,16 +120,29 @@ export const AIClassificationScreen: React.FC<Props> = ({
 
   useEffect(() => {
     let cancelled = false;
+    let displayedProgress = 1;
+    let completedResult: ClassificationResult | null = null;
+    setProgress(1);
+    setClassificationResult(null);
+    setError(null);
+
+    // TFLite does not expose fractional progress. This is a presentation
+    // animation, capped below completion until real inference succeeds.
+    const progressTimer = setInterval(() => {
+      if (cancelled) return;
+      displayedProgress = Math.min(
+        completedResult ? 100 : 95,
+        displayedProgress + 1,
+      );
+      setProgress(displayedProgress);
+      if (completedResult && displayedProgress === 100) {
+        clearInterval(progressTimer);
+        setClassificationResult(completedResult);
+      }
+    }, 30);
 
     const runClassification = async () => {
       try {
-        setProgress(0);
-        setClassificationResult(null);
-        setError(null);
-        setProgress(10);
-
-        setProgress(35);
-
         const result = await runInference(
           {
             base64: imageData,
@@ -138,19 +154,22 @@ export const AIClassificationScreen: React.FC<Props> = ({
         );
 
         if (cancelled) return;
-        setProgress(100);
-        setClassificationResult(result);
+        completedResult = result;
       } catch (err) {
         if (cancelled) return;
+        clearInterval(progressTimer);
         const message =
           err instanceof Error ? err.message : 'Unknown runtime error';
         setError(`Classification failed: ${message}`);
       }
     };
 
-    runClassification();
+    // Give the initial 1% frame time to appear before native work starts.
+    const startTimer = setTimeout(runClassification, 120);
     return () => {
       cancelled = true;
+      clearTimeout(startTimer);
+      clearInterval(progressTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [imagePath, imageUri, patientInfo, symptoms, preprocessingId]);
@@ -225,7 +244,21 @@ export const AIClassificationScreen: React.FC<Props> = ({
                 },
               ]}
             />
-            <View style={[styles.progressCircleOuter, circleSize]}>
+            <View
+              style={[styles.progressCircleOuter, circleSize]}
+              accessibilityRole="progressbar"
+              accessibilityLabel="Image analysis"
+              accessibilityValue={{
+                min: 0,
+                max: 100,
+                now: progress,
+                text: error
+                  ? 'Analysis failed'
+                  : classificationResult
+                  ? 'Analysis complete'
+                  : `Estimated processing progress ${progress}%`,
+              }}
+            >
               <Animated.View
                 style={[
                   styles.progressSpinner,
@@ -233,7 +266,20 @@ export const AIClassificationScreen: React.FC<Props> = ({
                   { transform: [{ rotate: spin }] },
                 ]}
               >
-                <View style={[styles.spinnerArc, circleSize]} />
+                <Svg width={diameter} height={diameter}>
+                  <Circle
+                    cx={diameter / 2}
+                    cy={diameter / 2}
+                    r={ringRadius}
+                    fill="none"
+                    stroke={Colors.primary}
+                    strokeWidth={4}
+                    strokeLinecap="round"
+                    strokeDasharray={`${ringCircumference} ${ringCircumference}`}
+                    strokeDashoffset={ringCircumference * (1 - progress / 100)}
+                    transform={`rotate(-90 ${diameter / 2} ${diameter / 2})`}
+                  />
+                </Svg>
               </Animated.View>
               <View style={styles.progressInner}>
                 <Text
@@ -364,15 +410,6 @@ const styles = StyleSheet.create({
     width: 140,
     height: 140,
     borderRadius: 70,
-  },
-  spinnerArc: {
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    borderWidth: 4,
-    borderColor: 'transparent',
-    borderTopColor: Colors.primary,
-    borderRightColor: Colors.primary,
   },
   progressInner: { alignItems: 'center' },
   progressPercent: {

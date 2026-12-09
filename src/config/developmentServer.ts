@@ -1,7 +1,9 @@
 import { TurboModuleRegistry, type TurboModule } from 'react-native';
 
 // Used when a development build loads an embedded bundle instead of Metro.
-export const DEVELOPMENT_SERVER_FALLBACK = 'http://10.201.1.216:3001';
+// Bonjour name stays stable when the Mac receives a new Wi-Fi address.
+export const DEVELOPMENT_SERVER_FALLBACK =
+  'http://Emmanuels-MacBook-Air.local:3001';
 
 interface SourceCodeModule extends TurboModule {
   getConstants(): { scriptURL: string };
