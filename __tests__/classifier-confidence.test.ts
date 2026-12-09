@@ -3,7 +3,7 @@ import { loadResizedImageRgb } from '../src/services/imageProcessingService';
 import { getPreprocessedResult } from '../src/services/preprocessingService';
 import { runInference } from '../src/services/tfliteService';
 const mockRun = jest.fn();
-const mockInputs = [{ dataType: 'float32', shape: [1, 224, 224, 3] }];
+const mockInputs = [{ dataType: 'float32', shape: [1, 300, 300, 3] }];
 const mockOutputs = [{ dataType: 'float32', shape: [1, 7] }];
 jest.mock('react-native-fast-tflite', () => ({
   loadTensorflowModel: jest.fn(async () => ({
@@ -26,7 +26,7 @@ beforeEach(() => {
   (getPreprocessedResult as jest.Mock).mockReturnValue(undefined);
 });
 test('uses the EfficientNet asset, raw RGB float32 input, and an unmodified top probability', async () => {
-  const rgb = new Uint8Array(224 * 224 * 3);
+  const rgb = new Uint8Array(300 * 300 * 3);
   rgb.set([0, 128, 255]);
   (loadResizedImageRgb as jest.Mock).mockResolvedValue(rgb);
   mockRun.mockResolvedValue([
@@ -36,16 +36,16 @@ test('uses the EfficientNet asset, raw RGB float32 input, and an unmodified top 
   expect(loadTensorflowModel).toHaveBeenCalledWith(99, []);
   expect(loadResizedImageRgb).toHaveBeenCalledWith(
     { filePath: '/original.jpg' },
-    224,
+    300,
   );
   const input = new Float32Array(mockRun.mock.calls[0][0][0]);
   expect(Array.from(input.slice(0, 3))).toEqual([0, 128, 255]);
-  expect(input.length).toBe(224 * 224 * 3);
+  expect(input.length).toBe(300 * 300 * 3);
   expect(result.predictedLesionType).toBe('Melanocytic Nevi');
   expect(result.confidenceScore).toBe(94);
 });
 test('a low model probability stays low and the exact prepared crop tensor is used', async () => {
-  const tensor = new ArrayBuffer(224 * 224 * 3 * 4);
+  const tensor = new ArrayBuffer(300 * 300 * 3 * 4);
   (getPreprocessedResult as jest.Mock).mockReturnValue({ inputTensor: tensor });
   mockRun.mockResolvedValue([
     Float32Array.from([0.12, 0.18, 0.05, 0.03, 0.22, 0.35, 0.05]).buffer,
@@ -69,7 +69,7 @@ test.each([
   'invalid probabilities are rejected, never converted into confidence: %j',
   async (...scores) => {
     (getPreprocessedResult as jest.Mock).mockReturnValue({
-      inputTensor: new ArrayBuffer(224 * 224 * 3 * 4),
+      inputTensor: new ArrayBuffer(300 * 300 * 3 * 4),
     });
     mockRun.mockResolvedValue([Float32Array.from(scores).buffer]);
     await expect(
@@ -78,7 +78,7 @@ test.each([
   },
 );
 test('invalid input values are blocked before native inference', async () => {
-  const input = new Float32Array(224 * 224 * 3);
+  const input = new Float32Array(300 * 300 * 3);
   input[0] = NaN;
   (getPreprocessedResult as jest.Mock).mockReturnValue({
     inputTensor: input.buffer,

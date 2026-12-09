@@ -47,8 +47,8 @@ beforeEach(() => {
   aoi.mockResolvedValue({ segmentation: { lesionDetected: false } });
   preprocessing.mockResolvedValue({
     id: 'tensor-id',
-    width: 224,
-    height: 224,
+    width: 300,
+    height: 300,
     channels: 3,
     inputRange: '0-255',
   });

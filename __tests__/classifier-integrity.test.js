@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
+﻿import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-test('all shipped EfficientNet classifier assets retain the teammate export', () => {
+test('all shipped EfficientNet classifier assets retain the verified export', () => {
   const expected =
-    'ba541d0b9ce68007c2a58cefc217cda4c47db43fea147bf14d13a44c62c478c2';
+    '4d991007070c3793917d2181b18299fd7e05b12c1314cecedfd0b0506752466b';
   for (const file of [
     'efficientnet_ham10000.tflite',
     'src/assets/models/efficientnet_ham10000.tflite',

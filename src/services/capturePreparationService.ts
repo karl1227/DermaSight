@@ -1,5 +1,6 @@
 import ImageResizer from 'react-native-image-resizer';
 import { CAPTURE_INPUT_VERSION } from '../config/capture';
+import { CLASSIFIER_INPUT_SIZE } from '../config/classifier';
 import {
   assessImageQuality,
   isOriginalJpegSource,
@@ -31,7 +32,7 @@ function assertUsableQuality(metrics: {
   height: number;
 }) {
   const { brightness, sharpness, width, height } = metrics;
-  if (width < 224 || height < 224)
+  if (width < CLASSIFIER_INPUT_SIZE || height < CLASSIFIER_INPUT_SIZE)
     throw new Error(
       'The image is too small. Capture a closer, higher-resolution photo.',
     );

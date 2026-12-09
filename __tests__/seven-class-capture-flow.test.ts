@@ -1,4 +1,4 @@
-import { Buffer } from 'buffer';
+﻿import { Buffer } from 'buffer';
 import * as jpeg from 'jpeg-js';
 import { loadTensorflowModel } from 'react-native-fast-tflite';
 import { prepareCapture } from '../src/services/capturePreparationService';
@@ -43,7 +43,7 @@ jest.mock('../src/services/imageProcessingService', () => ({
 jest.mock('../src/assets/models/efficientnet_ham10000.tflite', () => 99);
 jest.mock('react-native-fast-tflite', () => ({
   loadTensorflowModel: jest.fn(async () => ({
-    inputs: [{ dataType: 'float32', shape: [1, 224, 224, 3] }],
+    inputs: [{ dataType: 'float32', shape: [1, 300, 300, 3] }],
     outputs: [{ dataType: 'float32', shape: [1, 7] }],
     run: mockRun,
   })),
@@ -61,9 +61,9 @@ const expected = [
   'Vascular Lesions',
 ];
 beforeEach(() => jest.clearAllMocks());
-test('the shared classifier configuration pins the original teammate export and label order', () => {
+test('the shared classifier configuration pins the verified EfficientNetV2S export and label order', () => {
   expect(CLASSIFIER_MODEL_SHA256).toBe(
-    'ba541d0b9ce68007c2a58cefc217cda4c47db43fea147bf14d13a44c62c478c2',
+    '4d991007070c3793917d2181b18299fd7e05b12c1314cecedfd0b0506752466b',
   );
   expect(CLASSIFIER_LABELS).toEqual(expected);
 });
@@ -98,7 +98,7 @@ for (const entry of ['camera', 'gallery']) {
       expect(result.confidenceScore).toBe(94);
       expect(mockRun).toHaveBeenCalledTimes(1);
       const input = new Float32Array(mockRun.mock.calls[0][0][0]);
-      expect(input.length).toBe(224 * 224 * 3);
+      expect(input.length).toBe(300 * 300 * 3);
       expect(
         input.every(
           value => Number.isFinite(value) && value >= 0 && value <= 255,

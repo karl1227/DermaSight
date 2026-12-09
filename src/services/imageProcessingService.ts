@@ -1,6 +1,7 @@
 import { Buffer } from 'buffer';
 import * as jpeg from 'jpeg-js';
 import RNFS from 'react-native-fs';
+import { CLASSIFIER_INPUT_SIZE } from '../config/classifier';
 import { expandToSquareCrop } from './roiGeometry';
 
 export interface ImageMetadata {
@@ -49,7 +50,7 @@ export interface QualityAssessment {
   };
 }
 
-const DEFAULT_IMAGE_SIZE = 224;
+const DEFAULT_IMAGE_SIZE = CLASSIFIER_INPUT_SIZE;
 
 /** Inspect a local file's encoding without decoding/re-encoding its pixels. */
 export async function isOriginalJpegSource(
@@ -337,7 +338,7 @@ export async function assessImageQuality(
       status: resolutionPass ? 'pass' : 'warn',
       detail: resolutionPass
         ? `Captured image is ${sourceWidth}×${sourceHeight}.`
-        : 'Image is below the recommended 224×224 minimum and may reduce accuracy.',
+        : `Image is below the recommended ${DEFAULT_IMAGE_SIZE}×${DEFAULT_IMAGE_SIZE} minimum and may reduce accuracy.`,
     },
     {
       id: 'lighting',

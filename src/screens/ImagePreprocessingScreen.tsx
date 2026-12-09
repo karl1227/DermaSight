@@ -14,6 +14,7 @@ import {
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../types';
+import { CLASSIFIER_INPUT_SIZE } from '../config/classifier';
 import { Colors, Typography, Spacing, Radius, Shadow } from '../theme';
 import { AppButton } from '../components/AppButton';
 import {
@@ -208,7 +209,8 @@ export const ImagePreprocessingScreen: React.FC<Props> = ({
             <Text style={styles.doneCardTitle}>Ready for CNN Analysis</Text>
             <Text style={styles.doneCardText}>
               Image tensor has been prepared as Float32 RGB data with shape [1,
-              224, 224, 3] for EfficientNet classification.
+              {CLASSIFIER_INPUT_SIZE}, {CLASSIFIER_INPUT_SIZE}, 3] for
+              EfficientNet classification.
             </Text>
           </View>
         )}

@@ -87,3 +87,29 @@ A pixel-level integration test verifies exact Float32 tensor equality between th
 On October 30 the user supplied `Model_Training.ipynb` and `dermasight_model-2.tflite`. Exact byte comparison confirms the supplied export equals all four source/model-resource copies and the models inside the latest built iOS app and Android Debug APK. The notebook confirms the app's 224×224 RGB input convention, seven-output order and EfficientNetB0 export architecture. No model replacement or application rewrite is required for these files.
 
 Important correction: the notebook's saved best validation accuracy is **78.84%**, final training accuracy **94.90%**, and best validation AUC **96.58%**. No 90% validation result is saved. Training combines ISIC 2019, PAD-UFES smartphone images and additional HAM10000 images; the earlier HAM10000-only/dermoscopy-only description was incomplete. The saved confusion matrix includes approximately 9.7% NV→MEL and 15.6% MEL→NV errors on its validation set. These findings do not diagnose user photographs, establish prospective clinical performance, or replace Keras-versus-TFLite numerical evaluation. Full findings and the extracted plot are in `model-audit/README.md`. The notebook was inspected without executing it.
+
+## EfficientNetV2S stratified update (`dermasight_model (4).tflite`)
+
+Replaced all four shipped classifier copies (`efficientnet_ham10000.tflite`, `src/assets/models/efficientnet_ham10000.tflite`, `android/app/src/main/assets/efficientnet_ham10000.tflite`, and `android/app/src/main/res/raw/src_assets_models_efficientnet_ham10000.tflite`) with `dermasight_model (4).tflite`:
+
+- File length: **22,397,616 bytes**
+- SHA-256: `4d991007070c3793917d2181b18299fd7e05b12c1314cecedfd0b0506752466b`
+- Binary inspection confirms TFL3 format, built-in TFLite operators only (no Select/Flex ops), `float32` input `[1,300,300,3]` (`serving_default_input_image:0`), `float32` output `[1,7]` (`StatefulPartitionedCall_1:0`) ending in Softmax.
+- Initial graph layers (`DermaSight_EfficientNetV2S_Stratified_1/efficientnetv2-s_1/rescaling_1_1/...`) multiply input by `0.0078125` (`1/128`) and add `-1.0`, matching `tf.keras.applications.efficientnet_v2.preprocess_input` on raw `0–255` RGB `float32` inputs in `Model_Training_Kaggle.ipynb`.
+- Updated `CLASSIFIER_INPUT_SIZE` to `300`, `CLASSIFIER_MODEL_SHA256` to the new digest, `CAPTURE_INPUT_VERSION` to `original-jpeg-no-crop-v3-300`, preprocessing/quality checks, tests, and the Android JS bundle. Label order remains `AK, BCC, BKL, DF, MEL, NV, VASC`.
+- Supplied evaluation output and normalized confusion matrix (`model-audit/confusion-matrix-efficientnetv2s.png`): **87.30%** best stratified validation accuracy, **97.91%** best stratified validation AUC, and **87.45%** accuracy on the normalized confusion matrix (with **12.4%** true MEL→NV and **5.1%** true NV→MEL errors). See `model-audit/README.md` for full per-class recall.
+
+
+## December 10, 2026 — integrate latest teammate model without losing app work
+
+Fetched `origin/main` at `932c7e1` (EfficientNetV2S update), including the preceding model-loading commit `25b068e`. Saved all current project edits first in local checkpoint `ed8bbf4` on `codex/efficientnetv2s-model-update`; the machine-local VS Code port setting remains uncommitted. No push or database deletion was performed.
+
+Merged the model and matching 300×300 preprocessing/capture contract while retaining current authentication isolation, onboarding, progress UI, policy return links and other application work. The sole merge conflict was the generated Android JavaScript bundle, regenerated from the combined sources rather than selecting an older bundle.
+
+Verified all four model copies have SHA-256 `4d991007070c3793917d2181b18299fd7e05b12c1314cecedfd0b0506752466b` (22,397,616 bytes). Direct FlatBuffer inspection confirms float32 input `[1,300,300,3]`, float32 output `[1,7]`, and built-in operators only. The notebook's class order remains AK/BCC/BKL/DF/MEL/NV/VASC. Raw RGB input remains 0–255; U-Net cropping remains disabled, and confidence is not inflated.
+
+TypeScript and all 205 app tests passed; targeted ESLint has no errors (one existing inline-style warning). Android JavaScript bundling passed. Native build outcomes are recorded below when complete.
+
+The supplied audit figures (87.30% best validation accuracy, 87.45% confusion-matrix accuracy) are teammate-supplied evaluation claims. `Model_Training_Kaggle.ipynb` contains no saved outputs; the notebook was inspected without executing it. Training, TFLite numerical parity, and real-phone accuracy were not independently reproduced. A higher per-photo confidence score is not guaranteed.
+
+Native verification completed: Android `:app:assembleDebug` passed; iOS Debug generic-device build passed. Both classifier copies inside the built Android APK match the new expected model hash. No device install or on-phone inference was performed during this pull.

@@ -25,7 +25,7 @@ export const PREPROCESSING_STEPS: PreprocessingStep[] = [
   {
     id: 'resize',
     label: 'Image Resize',
-    description: 'Resizing image to 224x224 pixels',
+    description: `Resizing image to ${CLASSIFIER_INPUT_SIZE}x${CLASSIFIER_INPUT_SIZE} pixels`,
   },
   {
     id: 'rgb',
@@ -40,7 +40,7 @@ export const PREPROCESSING_STEPS: PreprocessingStep[] = [
   {
     id: 'validate',
     label: 'Tensor Validation',
-    description: 'Validating shape [1, 224, 224, 3]',
+    description: `Validating shape [1, ${CLASSIFIER_INPUT_SIZE}, ${CLASSIFIER_INPUT_SIZE}, 3]`,
   },
 ];
 
@@ -56,8 +56,8 @@ export interface PreprocessingResult {
   id: string;
   processedImagePath: string;
   inputTensor: ArrayBuffer;
-  width: 224;
-  height: 224;
+  width: number;
+  height: number;
   channels: 3;
   inputRange: '0-255';
 }

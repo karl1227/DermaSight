@@ -1,10 +1,10 @@
-import type { LesionClass } from '../types';
+﻿import type { LesionClass } from '../types';
 
-// Teammate's EfficientNet export from 20383b0. Reported dataset accuracy is
-// separate from the per-image probability; never force a 90% output score.
+// EfficientNetV2S TFLite export (300x300 RGB 0-255 input, 7-class softmax).
+// Reported dataset accuracy is separate from per-image probability; never force an output score.
 export const CLASSIFIER_MODEL_SHA256 =
-  'ba541d0b9ce68007c2a58cefc217cda4c47db43fea147bf14d13a44c62c478c2';
-export const CLASSIFIER_INPUT_SIZE = 224;
+  '4d991007070c3793917d2181b18299fd7e05b12c1314cecedfd0b0506752466b';
+export const CLASSIFIER_INPUT_SIZE = 300;
 export const CLASSIFIER_CONFIDENCE_THRESHOLD = 70;
 
 // Preserve the order supplied by labels.txt. Changing it relabels predictions.
