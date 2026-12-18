@@ -13,7 +13,12 @@ export type Owner =
   | { kind: 'guest'; id: string };
 export type Session =
   | { status: 'unauthenticated' }
-  | { status: 'guest'; guestSessionId: string }
+  | {
+      status: 'guest';
+      guestSessionId: string;
+      /** Scoped to this guest session; absent on legacy sessions. */
+      onboardingCompleted?: boolean;
+    }
   | {
       status: 'authenticated';
       user: User;

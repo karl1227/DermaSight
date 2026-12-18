@@ -6,8 +6,15 @@ import { PrivacyConsentScreen } from '../src/screens/PrivacyConsentScreen';
 import { markFirstRunCompleted } from '../src/database/database';
 
 const mockCompleteConsent = jest.fn();
+const mockCompleteOnboarding = jest.fn(async () => {});
+jest.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: require('react-native').View,
+}));
 jest.mock('../src/auth/AuthContext', () => ({
-  useAuth: () => ({ completeConsent: mockCompleteConsent }),
+  useAuth: () => ({
+    completeConsent: mockCompleteConsent,
+    completeOnboarding: mockCompleteOnboarding,
+  }),
 }));
 jest.mock('../src/database/database', () => ({
   markFirstRunCompleted: jest.fn(),
@@ -21,6 +28,7 @@ const navigation = {
 let tree: Renderer.ReactTestRenderer;
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCompleteOnboarding.mockResolvedValue(undefined);
   (markFirstRunCompleted as jest.Mock).mockResolvedValue(undefined);
 });
 afterEach(async () => {
@@ -66,6 +74,7 @@ test('screening consent is required before saving the first-use acknowledgment',
   await act(async () => button('Agree and Continue').props.onPress());
   expect(markFirstRunCompleted).toHaveBeenCalledTimes(1);
   expect(mockCompleteConsent).toHaveBeenCalledTimes(1);
+  expect(mockCompleteOnboarding).toHaveBeenCalledTimes(1);
   expect(navigation.dispatch).toHaveBeenCalled();
 });
 test('a failed consent save does not enter the dashboard and remains retryable', async () => {
@@ -85,4 +94,23 @@ test('a failed consent save does not enter the dashboard and remains retryable',
   expect(mockCompleteConsent).not.toHaveBeenCalled();
   expect(navigation.dispatch).not.toHaveBeenCalled();
   expect(button('Agree and Continue').props.disabled).toBe(false);
+});
+
+test('unfinished introduction stays pending if the session acknowledgment cannot be saved', async () => {
+  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  mockCompleteOnboarding.mockRejectedValueOnce(
+    new Error('secure storage unavailable'),
+  );
+  await act(async () => {
+    tree = Renderer.create(<PrivacyConsentScreen navigation={navigation} />);
+  });
+  await check();
+  await act(async () => button('Agree and Continue').props.onPress());
+  expect(markFirstRunCompleted).toHaveBeenCalledTimes(1);
+  expect(mockCompleteConsent).not.toHaveBeenCalled();
+  expect(navigation.dispatch).not.toHaveBeenCalled();
+  expect(button('Agree and Continue').props.disabled).toBe(false);
+  await act(async () => button('Agree and Continue').props.onPress());
+  expect(mockCompleteConsent).toHaveBeenCalledTimes(1);
+  expect(navigation.dispatch).toHaveBeenCalledTimes(1);
 });

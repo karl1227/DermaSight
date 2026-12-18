@@ -3,6 +3,12 @@ import Renderer, { act } from 'react-test-renderer';
 import { Text } from 'react-native';
 import { initDatabase } from '../src/database/database';
 import App from '../App';
+let mockSession = {
+  state: { status: 'unauthenticated' },
+  error: null,
+  consentCompleted: false,
+  onboardingRequired: false,
+};
 jest.mock('@react-native-community/netinfo', () => ({
   configure: jest.fn(),
   refresh: jest.fn(async () => ({})),
@@ -17,19 +23,15 @@ jest.mock('../src/screens/SplashScreen', () => ({
   },
 }));
 jest.mock('../src/navigation', () => ({
-  AppNavigator: () => {
+  AppNavigator: ({ initialRoute }: { initialRoute: string }) => {
     const ReactModule = require('react');
     const { Text: NativeText } = require('react-native');
-    return ReactModule.createElement(NativeText, null, 'Welcome route');
+    return ReactModule.createElement(NativeText, null, `${initialRoute} route`);
   },
 }));
 jest.mock('../src/auth/AuthContext', () => ({
   AuthProvider: ({ children }: { children: React.ReactNode }) => children,
-  useAuth: () => ({
-    state: { status: 'unauthenticated' },
-    error: null,
-    consentCompleted: false,
-  }),
+  useAuth: () => mockSession,
 }));
 jest.mock('react-native-gesture-handler', () => ({
   GestureHandlerRootView: 'View',
@@ -38,6 +40,44 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaProvider: 'View',
 }));
 const initialize = initDatabase as jest.Mock;
+beforeEach(() => {
+  mockSession = {
+    state: { status: 'unauthenticated' },
+    error: null,
+    consentCompleted: false,
+    onboardingRequired: false,
+  };
+});
+
+test.each([
+  ['guest', true, true, 'Onboarding'],
+  ['guest', false, true, 'Onboarding'],
+  ['guest', false, false, 'MedicalDisclaimer'],
+  ['guest', true, false, 'MainTabs'],
+  ['authenticated', true, true, 'Onboarding'],
+  ['authenticated', true, false, 'MainTabs'],
+])(
+  'routes %s with consent=%s and onboarding=%s to %s',
+  async (status, consent, onboarding, route) => {
+    initialize.mockResolvedValue(undefined);
+    mockSession = {
+      state: { status },
+      error: null,
+      consentCompleted: consent,
+      onboardingRequired: onboarding,
+    };
+    let tree!: Renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = Renderer.create(<App />);
+    });
+    expect(
+      tree.root
+        .findAllByType(Text)
+        .some(node => node.props.children === `${route} route`),
+    ).toBe(true);
+    await act(async () => tree.unmount());
+  },
+);
 test('opens welcome only after database initialization succeeds', async () => {
   initialize.mockResolvedValue(undefined);
   let tree!: Renderer.ReactTestRenderer;

@@ -23,6 +23,7 @@ test('all policy pages are public HTML with no scripts or private data', () => {
     assert.match(headers['Content-Type'], /text\/html/);
     assert.match(headers['Content-Security-Policy'], /default-src 'none'/);
     assert.match(body, /DermaSight/);
+    assert.match(body, /href="dermasight:\/\/return"/);
     assert.doesNotMatch(body, /<script|GOCSPX-|password_hash|Bearer /);
   }
 });

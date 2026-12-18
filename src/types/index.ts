@@ -59,6 +59,14 @@ export type ScreeningStatus =
 
 export type ThresholdStatus = 'Above Threshold' | 'Below Threshold';
 
+export interface LesionHighlight {
+  uri: string;
+  width: number;
+  height: number;
+  bounds: { left: number; top: number; right: number; bottom: number };
+  regions?: { left: number; top: number; right: number; bottom: number }[];
+}
+
 export interface ClassificationResult {
   predictedLesionType: LesionClass;
   confidenceScore: number; // 0–100
@@ -85,6 +93,7 @@ export interface ScreeningRecord {
   selected_symptoms: string; // JSON
   abcde_answers: string; // JSON
   image_path: string;
+  lesion_highlight?: string | null; // JSON: local preview path and normalized bounds
   predicted_lesion_type: string;
   confidence_score: number;
   screening_status: string;
@@ -147,12 +156,14 @@ export type RootStackParamList = {
     imageData?: string;
     imageType?: string;
     preprocessingId?: string;
+    lesionHighlight?: LesionHighlight;
   };
   Result: {
     patientInfo: PatientInfo;
     symptoms: SelectedSymptoms;
     imageUri: string;
     result: ClassificationResult;
+    lesionHighlight?: LesionHighlight;
   };
   Report: { recordId: number };
   LesionGuide: undefined;

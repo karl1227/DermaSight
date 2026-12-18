@@ -109,9 +109,11 @@ function SessionNavigator() {
           ? onboardingRequired
             ? 'Onboarding'
             : 'MainTabs'
+          : onboardingRequired
+          ? 'Onboarding'
           : consentCompleted
           ? 'MainTabs'
-          : 'Onboarding'
+          : 'MedicalDisclaimer'
       }
     />
   );

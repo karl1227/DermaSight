@@ -40,7 +40,7 @@ async function request(
     !AUTH_API_URL.startsWith('https://') &&
     !(
       __DEV__ &&
-      /^http:\/\/(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/.test(
+      /^http:\/\/(localhost|127\.0\.0\.1|[a-z\d](?:[a-z\d-]*[a-z\d])?\.local|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/i.test(
         AUTH_API_URL,
       )
     )
@@ -77,7 +77,9 @@ async function request(
   } catch (error) {
     if (error instanceof AccountError) throw error;
     throw new AccountError(
-      'Cannot reach the account service. Check your connection and try again.',
+      __DEV__
+        ? 'Cannot reach the account service. Keep this phone and your Mac on the same Wi-Fi, start the account server on the Mac, and allow Local Network access for DermaSight in Settings.'
+        : 'Cannot reach the account service. Check your connection and try again.',
     );
   } finally {
     clearTimeout(timer);

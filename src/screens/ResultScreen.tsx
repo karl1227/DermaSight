@@ -10,8 +10,6 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  Image,
-  TouchableOpacity,
   StatusBar,
   Alert,
 } from 'react-native';
@@ -20,6 +18,9 @@ import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../types';
 import { Colors, Typography, Spacing, Radius, Shadow } from '../theme';
 import { AppButton } from '../components/AppButton';
+import { ScreeningImageViewer } from '../components/ScreeningImageViewer';
+import { LowConfidenceGuidance } from '../components/LowConfidenceGuidance';
+import { needsConfidenceRetake } from '../utils/confidenceGate';
 import { LesionExplanationCard } from '../components/LesionExplanationCard';
 import { SelectedSymptoms } from '../components/SelectedSymptoms';
 import { screeningLabel } from '../utils/screeningInformation';
@@ -42,19 +43,23 @@ type Props = {
 };
 
 export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
-  const { patientInfo, symptoms, imageUri, result } = route.params;
+  const { patientInfo, symptoms, imageUri, result, lesionHighlight } =
+    route.params;
   const { owner } = useAuth();
   const [saving, setSaving] = useState(false);
   const [savedId, setSavedId] = useState<number | null>(null);
   const savingLock = useRef(false);
   const savedIdRef = useRef<number | null>(null);
   const [saveError, setSaveError] = useState('');
-  const [imageMissing, setImageMissing] = useState(false);
 
-  const isLowConfidence = result.thresholdStatus === 'Below Threshold';
+  const isLowConfidence = needsConfidenceRetake(
+    result.confidenceScore,
+    result.thresholdStatus,
+  );
   const statusColor = getStatusColor(result.screeningStatus);
 
   const handleSave = async (automatic = false) => {
+    if (isLowConfidence) return;
     if (savedIdRef.current) {
       if (!automatic) showSavedReport(navigation, savedIdRef.current);
       return;
@@ -72,6 +77,7 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
     setSaving(true);
     setSaveError('');
     let savedImagePath = '';
+    let savedHighlightPath = '';
     try {
       if (!(await historyEnabledFor(owner))) {
         setSaveError('History saving is disabled in Settings.');
@@ -80,6 +86,8 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
       // Save image to local storage and get persistent path
       savedImagePath = await saveImageLocally(imageUri);
 
+      if (lesionHighlight)
+        savedHighlightPath = await saveImageLocally(lesionHighlight.uri);
       // Insert screening record into SQLite
       const insertedId = await insertScreening(
         {
@@ -97,6 +105,10 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
           selected_symptoms: JSON.stringify(symptoms.other),
           abcde_answers: JSON.stringify(symptoms.abcde),
           image_path: savedImagePath,
+          lesion_highlight:
+            lesionHighlight && savedHighlightPath
+              ? JSON.stringify({ ...lesionHighlight, uri: savedHighlightPath })
+              : null,
           predicted_lesion_type: result.predictedLesionType,
           confidence_score: result.confidenceScore,
           screening_status: result.screeningStatus,
@@ -131,6 +143,7 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
         );
     } catch {
       if (savedImagePath) await deleteLocalImage(savedImagePath);
+      if (savedHighlightPath) await deleteLocalImage(savedHighlightPath);
       setSaveError(
         'Could not save this screening. Keep this screen open and tap Retry Save.',
       );
@@ -145,6 +158,27 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
     // One assessment is saved once; retries use the same screening UUID.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patientInfo.screeningId]);
+
+  if (isLowConfidence) {
+    return (
+      <View style={styles.container}>
+        <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
+        <View style={styles.header}>
+          <Text style={styles.headerTitle}>Another photo is needed</Text>
+        </View>
+        <ScrollView contentContainerStyle={styles.scrollContent}>
+          <LowConfidenceGuidance
+            onRetake={() => retakeScreeningImage(navigation, route.params)}
+            onHome={() => returnToDashboard(navigation)}
+          />
+          <DisclaimerCard
+            type="medical"
+            onReadMore={() => navigation.navigate('SettingsMedicalDisclaimer')}
+          />
+        </ScrollView>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -162,19 +196,7 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {imageUri && !imageMissing ? (
-          <Image
-            source={{ uri: imageUri }}
-            style={styles.image}
-            resizeMode="contain"
-            accessibilityLabel="Screening image"
-            onError={() => setImageMissing(true)}
-          />
-        ) : (
-          <View style={styles.imagePlaceholder}>
-            <Text style={styles.summaryLabel}>No image available</Text>
-          </View>
-        )}
+        <ScreeningImageViewer imageUri={imageUri} highlight={lesionHighlight} />
 
         <View style={styles.summaryCard}>
           <Text style={styles.summaryTitle}>Patient Information</Text>
@@ -255,36 +277,6 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
               </Text>
             </View>
           </View>
-
-          {/* Low confidence alert */}
-          {isLowConfidence && (
-            <View style={styles.lowConfCard}>
-              <Text style={styles.lowConfTitle}>Low Confidence Result</Text>
-              <Text style={styles.lowConfText}>
-                The model score is below the app’s 70% display threshold.
-                Retaking the image may improve clarity; it does not replace
-                professional assessment.
-              </Text>
-              <View style={styles.lowConfActions}>
-                <TouchableOpacity
-                  style={styles.lowConfBtn}
-                  onPress={() => retakeScreeningImage(navigation, route.params)}
-                >
-                  <Text style={styles.lowConfBtnText}>Retake Image</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.lowConfBtn, styles.lowConfBtnSecondary]}
-                  onPress={() => navigation.navigate('LesionGuide')}
-                >
-                  <Text
-                    style={[styles.lowConfBtnText, { color: Colors.primary }]}
-                  >
-                    Consult Guide
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
         </View>
 
         {/* Result basis */}
@@ -412,44 +404,6 @@ const styles = StyleSheet.create({
     fontSize: Typography.base,
     fontWeight: Typography.bold,
     lineHeight: Typography.base * 1.4,
-  },
-  lowConfCard: {
-    backgroundColor: Colors.warningLight,
-    borderRadius: Radius.lg,
-    padding: Spacing.base,
-    marginBottom: Spacing.base,
-    borderWidth: 1,
-    borderColor: '#FFE0B2',
-  },
-  lowConfTitle: {
-    fontSize: Typography.base,
-    fontWeight: Typography.bold,
-    color: Colors.warning,
-    marginBottom: Spacing.sm,
-  },
-  lowConfText: {
-    fontSize: Typography.sm,
-    color: Colors.textSecondary,
-    lineHeight: 20,
-    marginBottom: Spacing.md,
-  },
-  lowConfActions: { flexDirection: 'row', gap: Spacing.md },
-  lowConfBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.warning,
-    alignItems: 'center',
-  },
-  lowConfBtnSecondary: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1.5,
-    borderColor: Colors.primary,
-  },
-  lowConfBtnText: {
-    fontSize: Typography.sm,
-    fontWeight: Typography.semiBold,
-    color: Colors.white,
   },
   summaryCard: {
     backgroundColor: Colors.surface,

@@ -98,6 +98,28 @@ export const LesionGuideScreen: React.FC<Props> = ({ navigation }) => {
           </Text>
         </View>
 
+        {/* Assessment level color guide */}
+        <View style={styles.colorGuideCard}>
+          <Text style={styles.colorGuideTitle}>
+            Screening Status Color Guide
+          </Text>
+          {ASSESSMENT_LEVELS.map(level => (
+            <View key={level.label} style={styles.colorGuideRow}>
+              <View style={[styles.colorDot, { backgroundColor: level.dot }]} />
+              <View style={styles.colorGuideContent}>
+                <Text style={styles.colorGuideLabel}>{level.label}</Text>
+                <Text style={styles.colorGuideClasses}>{level.classes}</Text>
+              </View>
+            </View>
+          ))}
+        </View>
+
+        {/* Lesion class cards */}
+        <Text style={styles.classesTitle}>7 HAM10000 Lesion Classes</Text>
+        {LESION_CLASSES.map(item => (
+          <LesionClassCard key={item.name} {...item} />
+        ))}
+
         {/* ABCDE Method */}
         <TouchableOpacity
           style={styles.abcdeHeader}
@@ -133,28 +155,6 @@ export const LesionGuideScreen: React.FC<Props> = ({ navigation }) => {
             ))}
           </View>
         )}
-
-        {/* Assessment level color guide */}
-        <View style={styles.colorGuideCard}>
-          <Text style={styles.colorGuideTitle}>
-            Screening Status Color Guide
-          </Text>
-          {ASSESSMENT_LEVELS.map(level => (
-            <View key={level.label} style={styles.colorGuideRow}>
-              <View style={[styles.colorDot, { backgroundColor: level.dot }]} />
-              <View style={styles.colorGuideContent}>
-                <Text style={styles.colorGuideLabel}>{level.label}</Text>
-                <Text style={styles.colorGuideClasses}>{level.classes}</Text>
-              </View>
-            </View>
-          ))}
-        </View>
-
-        {/* Lesion class cards */}
-        <Text style={styles.classesTitle}>7 HAM10000 Lesion Classes</Text>
-        {LESION_CLASSES.map(item => (
-          <LesionClassCard key={item.name} {...item} />
-        ))}
 
         <View style={styles.footer}>
           <Text style={styles.footerText}>

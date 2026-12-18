@@ -72,7 +72,7 @@ export function ProfileScreen({ navigation }: Props) {
       user ? 'Sign Out' : 'Exit Guest Mode',
       user
         ? 'Your saved screenings will remain on this device.'
-        : 'This guest session will close. Its local records will be preserved but will not appear in a new guest session. Create an account first to keep access to them.',
+        : 'This guest session will close. Its local records will be preserved but will not appear in a new guest session. Guest records are not transferred to registered accounts.',
       [
         { text: 'Cancel', style: 'cancel' },
         {

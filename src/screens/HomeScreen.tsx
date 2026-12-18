@@ -339,9 +339,9 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
         <View style={styles.aboutCard}>
           <Text style={styles.aboutTitle}>About DermaSight</Text>
           <Text style={styles.aboutText}>
-            DermaSight guides you through capturing a skin lesion, reviewing an
-            on-device AI screening result, and saving your history on this
-            device.
+            DermaSight screens one skin lesion at a time. Capture or upload a
+            clear, centred photo, review an on-device AI screening result, and
+            save your history on this device.
           </Text>
           <View style={styles.stepsRow}>
             {(

@@ -31,6 +31,13 @@ jest.mock('react-native-image-resizer', () => ({
     })),
   },
 }));
+jest.mock('../src/services/segmentationService', () => ({
+  segmentLesion: jest.fn(async () => ({
+    lesionDetected: true,
+    coveragePercent: 20,
+    bounds: { left: 0.2, top: 0.2, right: 0.7, bottom: 0.7 },
+  })),
+}));
 jest.mock('../src/services/skinValidationService', () => ({
   validateSkin: jest.fn(async () => 'appearance'),
 }));
@@ -78,6 +85,8 @@ for (const entry of ['camera', 'gallery']) {
         source,
         { width: 320, height: 320 },
         () => {},
+        () => false,
+        { entry: entry as 'camera' | 'gallery' },
       );
       const result = await runInference(
         { filePath: prepared.image.path },
@@ -90,6 +99,12 @@ for (const entry of ['camera', 'gallery']) {
         expect(loadTensorflowModel).not.toHaveBeenCalled();
       }
       expect(prepared.cropped).toBe(false);
+      expect(prepared.lesionBounds).toEqual({
+        left: 0.2,
+        top: 0.2,
+        right: 0.7,
+        bottom: 0.7,
+      });
       expect(prepared.image.path).toBe(source.filePath);
       expect(mockRun.mock.calls[0][0][0]).toBe(
         prepared.preprocessing.inputTensor,

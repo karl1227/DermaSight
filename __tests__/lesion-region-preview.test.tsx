@@ -61,11 +61,12 @@ test('highlights actual bounds with letterboxing and transitions only after both
   )[0];
   const box = StyleSheet.flatten(outline.props.style);
   expect(box).toMatchObject({
-    left: 75,
-    top: 82.5,
-    width: 150,
+    left: 73,
+    top: 80.5,
+    width: 154,
+    borderRadius: 0,
   });
-  expect(box.height).toBeCloseTo(135);
+  expect(box.height).toBeCloseTo(139);
   await act(async () =>
     tree.root.findAllByType(Image).forEach(image => image.props.onLoad()),
   );
@@ -124,4 +125,68 @@ test('the original-photo fallback completes without inventing a detected region'
   expect(
     tree.root.findAll(node => node.props.testID === 'lesion-region-outline'),
   ).toHaveLength(0);
+});
+
+test('gallery highlight animates real bounds without loading or displaying a cropped image', async () => {
+  let finish!: (value: { finished: boolean }) => void;
+  const start = jest.fn(callback => {
+    finish = callback;
+  });
+  jest
+    .spyOn(Animated, 'sequence')
+    .mockReturnValue({ start, stop: jest.fn(), reset: jest.fn() });
+  const onComplete = jest.fn();
+  await act(async () => {
+    tree = Renderer.create(
+      <LesionRegionPreview
+        original={original}
+        selected={selected}
+        bounds={bounds}
+        cropped={false}
+        size={300}
+        mode="highlight"
+        onComplete={onComplete}
+      />,
+    );
+  });
+  expect(tree.root.findAllByType(Image)).toHaveLength(1);
+  expect(tree.root.findByType(Image).props.source.uri).toBe(original.uri);
+  await act(async () => tree.root.findByType(Image).props.onLoad());
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(onComplete).not.toHaveBeenCalled();
+  await act(async () => finish({ finished: true }));
+  expect(onComplete).toHaveBeenCalledTimes(1);
+  expect(tree.root.findByType(Image).props.source.uri).toBe(original.uri);
+  expect(
+    tree.root.findAll(node => node.props.testID === 'lesion-region-outline')
+      .length,
+  ).toBeGreaterThan(0);
+});
+
+test('multiple suggested regions are drawn independently on the same original image', async () => {
+  const second = { left: 0.02, top: 0.05, right: 0.12, bottom: 0.15 };
+  await act(async () => {
+    tree = Renderer.create(
+      <LesionRegionPreview
+        original={original}
+        selected={original}
+        bounds={bounds}
+        regions={[bounds, second]}
+        cropped={false}
+        size={300}
+        mode="highlight"
+        animate={false}
+      />,
+    );
+  });
+  const boxes = tree.root.findAll(
+    node => node.props.testID === 'lesion-region-outline',
+  );
+  const positions = new Set(
+    boxes.map(node =>
+      JSON.stringify(StyleSheet.flatten(node.props.style).left),
+    ),
+  );
+  expect(positions.size).toBe(2);
+  expect(tree.root.findByType(Image).props.source.uri).toBe(original.uri);
 });

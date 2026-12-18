@@ -1,3 +1,8 @@
+import { deduplicateLesionBounds } from './regionCandidates';
+import { selectSingleLesionBounds } from './singleLesionSelection';
+import { refineLesionRegion } from './cameraRegionRefinement';
+import { focusedRgbView, mapFocusedBounds } from './focusedSegmentation';
+import { hasSurroundingSkinSupport } from './lesionContext';
 import { summarizeLesionMask } from './lesionMask';
 /** Runs the bundled lesion-segmentation model entirely on the device. */
 import {
@@ -26,6 +31,7 @@ export interface SegmentationResult {
   meanProbability: number;
   lesionDetected: boolean;
   bounds?: NormalizedCrop;
+  regions?: NormalizedCrop[];
 }
 
 export interface AreaOfInterestResult {
@@ -66,13 +72,102 @@ async function getModel(): Promise<TfliteModel> {
 
 export async function segmentLesion(
   source: ImageSource,
+  options: { camera?: boolean; isCancelled?: () => boolean } = {},
 ): Promise<SegmentationResult> {
-  const model = await getModel();
+  const check = () => {
+    if (options.isCancelled?.()) throw new Error('Capture cancelled.');
+  };
+  check();
   const rgb = await loadResizedImageRgb(source, MODEL_SIZE);
+  check();
+  const full = await segmentRgb(rgb);
+  check();
+  const regions = [...(full.regions ?? (full.bounds ? [full.bounds] : []))];
+  // A small phone-photo target can disappear in a whole-image 256px mask.
+  // Retry centred views only for localisation; classifier bytes stay unchanged.
+  const detailed = await loadResizedImageRgb(source, 768);
+  check();
+  // Both sources now focus on one centred target, not a multi-lesion sweep.
+  const views = [0.6, 0.35].map(fraction => ({
+    fraction,
+    center: { x: 0.5, y: 0.5 },
+  }));
+  for (const { fraction, center } of views) {
+    check();
+    const focus = focusedRgbView(detailed, 768, fraction, MODEL_SIZE, center);
+    let region: SegmentationResult;
+    try {
+      region = await segmentRgb(focus.rgb);
+    } catch {
+      // Keep accepted regions from other passes if one optional view fails.
+      check();
+      continue;
+    }
+    check();
+    regions.push(
+      ...(region.regions ?? (region.bounds ? [region.bounds] : [])).map(
+        bounds => mapFocusedBounds(bounds, focus.window),
+      ),
+    );
+  }
+  // Refine before cross-scale suppression: a tiny fragment must not discard a
+  // fuller proposal before its visible extent has been checked. Bound the
+  // preview work and yield between groups so Retake can cancel stale captures.
+  const refined: NormalizedCrop[] = [];
+  const proposals = regions
+    .sort(
+      (a, b) =>
+        (b.right - b.left) * (b.bottom - b.top) -
+        (a.right - a.left) * (a.bottom - a.top),
+    )
+    .filter(
+      (box, index, all) =>
+        all.findIndex(
+          other =>
+            Math.abs(other.left - box.left) < 0.001 &&
+            Math.abs(other.top - box.top) < 0.001 &&
+            Math.abs(other.right - box.right) < 0.001 &&
+            Math.abs(other.bottom - box.bottom) < 0.001,
+        ) === index,
+    )
+    .slice(0, 20);
+  for (const [index, bounds] of proposals.entries()) {
+    if (index > 0 && index % 4 === 0)
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+    check();
+    refined.push(...refineLesionRegion(detailed, 768, bounds));
+  }
+  refined.sort(
+    (a, b) =>
+      (b.right - b.left) * (b.bottom - b.top) -
+      (a.right - a.left) * (a.bottom - a.top),
+  );
+  const bounds = selectSingleLesionBounds(refined);
+  const accepted = bounds ? [bounds] : [];
+  return {
+    ...full,
+    lesionDetected: accepted.length > 0,
+    bounds: accepted[0],
+    regions: accepted,
+  };
+}
+
+async function segmentRgb(rgb: Uint8Array): Promise<SegmentationResult> {
+  const model = await getModel();
+  if (
+    model.inputs.length !== 1 ||
+    model.outputs.length !== 1 ||
+    model.inputs[0].dataType !== 'float32' ||
+    model.outputs[0].dataType !== 'float32' ||
+    model.inputs[0].shape.join(',') !== '1,256,256,3' ||
+    model.outputs[0].shape.join(',') !== '1,256,256,1'
+  ) {
+    throw new Error('The segmentation model format is incompatible.');
+  }
   const input = new Float32Array(MODEL_INPUT_ELEMENTS);
 
-  // The float model has no preprocessing operation in its graph, so supply the
-  // standard normalized RGB range used during image-model training.
+  // Retain the existing segmenter RGB/255 contract. Its training specification
+  // has not been supplied; do not confuse this with EfficientNet raw RGB input.
   for (let index = 0; index < MODEL_INPUT_ELEMENTS; index += 1)
     input[index] = rgb[index] / 255;
 
@@ -85,7 +180,18 @@ export async function segmentLesion(
     throw new Error(`Unexpected segmentation mask size: ${mask.length}.`);
   }
 
-  return summarizeLesionMask(mask);
+  const summary = summarizeLesionMask(mask);
+  const regions = deduplicateLesionBounds(
+    summary.regions.filter(bounds =>
+      hasSurroundingSkinSupport(rgb, MODEL_SIZE, bounds),
+    ),
+  );
+  return {
+    ...summary,
+    lesionDetected: regions.length > 0,
+    bounds: regions[0],
+    regions,
+  };
 }
 
 /** Segments the lesion and materializes its automatically selected AOI. */

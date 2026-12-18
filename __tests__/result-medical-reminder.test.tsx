@@ -4,7 +4,11 @@ import { Text, Image } from 'react-native';
 import { ResultScreen } from '../src/screens/ResultScreen';
 import { ReportScreen } from '../src/screens/ReportScreen';
 import { DisclaimerCard } from '../src/components/DisclaimerCard';
-import { getScreeningById, insertScreening } from '../src/database/database';
+import {
+  historyEnabledFor,
+  getScreeningById,
+  insertScreening,
+} from '../src/database/database';
 
 const mockOwner = { kind: 'guest', id: 'guest' };
 jest.mock('../src/auth/AuthContext', () => ({
@@ -96,7 +100,13 @@ test.each([
         />,
       );
     });
-    expectSectionOrder();
+    if (confidenceScore >= 70) expectSectionOrder();
+    else {
+      expect(content()).toContain('Low confidence — please try again');
+      expect(content()).not.toContain('Classification Result');
+      expect(content()).not.toContain('Melanocytic Nevi');
+      expect(content()).not.toContain('Save Result to History');
+    }
     expect(tree.root.findAllByType(DisclaimerCard)).toHaveLength(1);
     expect(content()).toContain('regardless of the result or confidence score');
     expect(content()).toContain('even if it says Low Risk');
@@ -144,4 +154,33 @@ test('the reminder is also displayed when opening an existing saved report', asy
     tree.root.findByType(DisclaimerCard).props.onReadMore(),
   );
   expect(navigation.navigate).toHaveBeenCalledWith('SettingsMedicalDisclaimer');
+});
+
+test('a direct low-confidence Result route cannot auto-save even with history enabled', async () => {
+  (historyEnabledFor as jest.Mock).mockResolvedValueOnce(true);
+  await act(async () => {
+    tree = Renderer.create(
+      <ResultScreen
+        navigation={navigation}
+        route={
+          {
+            params: {
+              patientInfo,
+              symptoms: { other: {}, abcde: {} },
+              imageUri: '/image.jpg',
+              result: {
+                predictedLesionType: 'Melanoma',
+                confidenceScore: 69.9,
+                thresholdStatus: 'Above Threshold',
+              },
+            },
+          } as any
+        }
+      />,
+    );
+  });
+  expect(content()).toContain('Low confidence — please try again');
+  expect(content()).not.toContain('Melanoma');
+  expect(historyEnabledFor).not.toHaveBeenCalled();
+  expect(insertScreening).not.toHaveBeenCalled();
 });

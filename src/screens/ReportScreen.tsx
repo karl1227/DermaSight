@@ -1,3 +1,4 @@
+import { deleteScreeningImages } from '../services/screeningImageCleanup';
 import {
   backToDashboard,
   returnToDashboard,
@@ -9,7 +10,6 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  Image,
   TouchableOpacity,
   StatusBar,
   Alert,
@@ -25,6 +25,8 @@ import { RootStackParamList, ScreeningRecord, ScreeningStatus } from '../types';
 import { Colors, Typography, Spacing, Radius, Shadow } from '../theme';
 import { AppButton } from '../components/AppButton';
 import { LesionExplanationCard } from '../components/LesionExplanationCard';
+import { ScreeningImageViewer } from '../components/ScreeningImageViewer';
+import { readLesionHighlight } from '../utils/lesionHighlight';
 import { SelectedSymptoms } from '../components/SelectedSymptoms';
 import { DisclaimerCard } from '../components/DisclaimerCard';
 import { useAuth } from '../auth/AuthContext';
@@ -34,7 +36,7 @@ import {
   deleteScreening,
   updatePatientInfo,
 } from '../database/database';
-import { deleteLocalImage, toImageUri } from '../services/imageStorageService';
+import { toImageUri } from '../services/imageStorageService';
 import {
   formatDate,
   formatConfidence,
@@ -50,7 +52,6 @@ type Props = {
 
 export const ReportScreen: React.FC<Props> = ({ navigation, route }) => {
   const { owner } = useAuth();
-  const [imageMissing, setImageMissing] = useState(false);
   const { recordId } = route.params;
   const [record, setRecord] = useState<ScreeningRecord | null>(null);
   const [loading, setLoading] = useState(true);
@@ -66,7 +67,6 @@ export const ReportScreen: React.FC<Props> = ({ navigation, route }) => {
     let active = true;
     setLoading(true);
     setRecord(null);
-    setImageMissing(false);
     if (!owner) {
       setRecord(null);
       setLoading(false);
@@ -142,7 +142,7 @@ export const ReportScreen: React.FC<Props> = ({ navigation, route }) => {
             if (!owner) return;
             try {
               await deleteScreening(recordId, owner);
-              await deleteLocalImage(record.image_path);
+              await deleteScreeningImages(record);
               returnToDashboard(navigation, 'History');
             } catch {
               Alert.alert('Could not delete report', 'Please try again.');
@@ -216,18 +216,11 @@ export const ReportScreen: React.FC<Props> = ({ navigation, route }) => {
         showsVerticalScrollIndicator={false}
       >
         {/* Lesion image */}
-        {record.image_path && !imageMissing ? (
-          <Image
-            source={{ uri: imageUri }}
-            style={styles.image}
-            onError={() => setImageMissing(true)}
-            resizeMode="contain"
-          />
-        ) : (
-          <View style={styles.noImage}>
-            <Text style={styles.noImageText}>No image available</Text>
-          </View>
-        )}
+        <ScreeningImageViewer
+          key={recordId}
+          imageUri={imageUri}
+          highlight={readLesionHighlight(record.lesion_highlight)}
+        />
 
         {/* Patient Information */}
         <View style={styles.section}>

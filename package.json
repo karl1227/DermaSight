@@ -8,6 +8,7 @@
     "postinstall": "node scripts/patch-react-native-screens.js",
     "lint": "eslint .",
     "start": "react-native start",
+    "accounts:start": "node --env-file-if-exists=backend/.env --import ./backend/start-local.mjs backend/server.mjs",
     "test": "jest"
   },
   "dependencies": {

@@ -10,6 +10,7 @@ import {
   pendingGuestUpgrade,
   accountNeedsOnboarding,
   setAccountOnboarding,
+  createGuestSession,
 } from '../src/database/database';
 jest.mock('../src/auth/google', () => ({
   clearGoogleSession: jest.fn(async () => {}),
@@ -91,6 +92,7 @@ beforeEach(() => {
   (accountApi.me as jest.Mock).mockResolvedValue(user);
   (accountApi.signup as jest.Mock).mockResolvedValue(response);
   (accountApi.login as jest.Mock).mockResolvedValue(response);
+  (accountNeedsOnboarding as jest.Mock).mockResolvedValue(false);
 });
 afterEach(async () => {
   if (tree) await act(async () => tree.unmount());
@@ -109,13 +111,61 @@ test('fresh launch is unauthenticated, guest is securely restored, and exit clea
   expect(mockStored).toBeNull();
   expect(endGuestSession).toHaveBeenCalledWith('guest-1');
 });
-test('signup migrates current guest; authenticated restart restores same user; logout clears credentials', async () => {
+
+test('each new guest requires onboarding even after device consent and previous guest completion', async () => {
+  (createGuestSession as jest.Mock)
+    .mockResolvedValueOnce('guest-first')
+    .mockResolvedValueOnce('guest-second');
+  await mount();
+  expect(current.consentCompleted).toBe(true);
+  await act(async () => current.enterGuest());
+  expect(current.onboardingRequired).toBe(true);
+  expect(JSON.parse(mockStored!).onboardingCompleted).toBe(false);
+  await act(async () => current.completeOnboarding());
+  expect(current.onboardingRequired).toBe(false);
+  expect(JSON.parse(mockStored!).onboardingCompleted).toBe(true);
+  await act(async () => tree.unmount());
+  await mount();
+  expect(current.onboardingRequired).toBe(false);
+  await act(async () => current.logout());
+  await act(async () => current.enterGuest());
+  expect(current.owner?.id).toBe('guest-second');
+  expect(current.onboardingRequired).toBe(true);
+  expect(endGuestSession).toHaveBeenCalledWith('guest-first');
+});
+
+test('guest restart retains unfinished onboarding and failed completion can be retried', async () => {
+  await mount();
+  await act(async () => current.enterGuest());
+  await act(async () => tree.unmount());
+  await mount();
+  expect(current.onboardingRequired).toBe(true);
+  (Keychain.setGenericPassword as jest.Mock).mockResolvedValueOnce(false);
+  await act(async () => {
+    await expect(current.completeOnboarding()).rejects.toThrow();
+  });
+  expect(current.onboardingRequired).toBe(true);
+  expect(JSON.parse(mockStored!).onboardingCompleted).toBe(false);
+  await act(async () => current.completeOnboarding());
+  expect(current.onboardingRequired).toBe(false);
+});
+
+test('legacy guest restoration preserves its records without forcing repeated onboarding', async () => {
+  mockStored = JSON.stringify({
+    status: 'guest',
+    guestSessionId: 'legacy-guest',
+  });
+  await mount();
+  expect(current.owner?.id).toBe('legacy-guest');
+  expect(current.onboardingRequired).toBe(false);
+});
+test('signup keeps guest history separate; authenticated restart restores same user; logout clears credentials', async () => {
   await mount();
   await act(async () => current.enterGuest());
   await act(async () =>
     current.signup(user.email, 'valid-password', user.name, user.sex),
   );
-  expect(activateAccount).toHaveBeenCalledWith(user, 'guest-1');
+  expect(activateAccount).toHaveBeenCalledWith(user);
   expect(current.owner).toEqual({ kind: 'user', id: user.id });
   expect(mockStored).not.toContain('valid-password');
   await act(async () => tree.unmount());
@@ -125,7 +175,7 @@ test('signup migrates current guest; authenticated restart restores same user; l
   expect(Keychain.resetGenericPassword).toHaveBeenCalled();
   expect(current.owner).toBeNull();
 });
-test('failed migration retains secure recovery journal and retries adoption', async () => {
+test('failed account activation retries without adopting guest records', async () => {
   await mount();
   await act(async () => current.enterGuest());
   (activateAccount as jest.Mock).mockRejectedValueOnce(new Error('disk'));
@@ -135,7 +185,7 @@ test('failed migration retains secure recovery journal and retries adoption', as
     ).rejects.toThrow('preserved');
   });
   expect(current.state.status).toBe('loading');
-  expect(JSON.parse(mockStored!).migrateGuestId).toBe('guest-1');
+  expect(JSON.parse(mockStored!).migrateGuestId).toBeUndefined();
   await act(async () => current.retry());
   expect(current.owner?.id).toBe(user.id);
   expect(JSON.parse(mockStored!).migrateGuestId).toBeUndefined();
@@ -151,10 +201,10 @@ test('expired sessions are cleared; signing into an existing account never adopt
   expect(mockStored).toBeNull();
   await act(async () => current.enterGuest());
   await act(async () => current.login(user.email, 'valid-password'));
-  expect(activateAccount).toHaveBeenCalledWith(user, undefined);
+  expect(activateAccount).toHaveBeenCalledWith(user);
 });
 
-test('failed secure-session storage preserves a pending upgrade for the correct account to finish at sign-in', async () => {
+test('failed secure-session storage and legacy pending upgrades never transfer guest scans at sign-in', async () => {
   await mount();
   await act(async () => current.enterGuest());
   (Keychain.setGenericPassword as jest.Mock).mockResolvedValueOnce(false);
@@ -166,11 +216,11 @@ test('failed secure-session storage preserves a pending upgrade for the correct 
   expect(current.state.status).toBe('guest');
   (pendingGuestUpgrade as jest.Mock).mockResolvedValueOnce('guest-1');
   await act(async () => current.login(user.email, 'valid-password'));
-  expect(activateAccount).toHaveBeenCalledWith(user, 'guest-1');
+  expect(activateAccount).toHaveBeenCalledWith(user);
   expect(current.owner?.id).toBe(user.id);
 });
 
-test('new Google account adopts current guest, but existing Google account does not', async () => {
+test('new and existing Google accounts both keep guest history separate', async () => {
   await mount();
   await act(async () => current.enterGuest());
   (accountApi.google as jest.Mock).mockResolvedValueOnce({
@@ -196,10 +246,13 @@ test('new Google account adopts current guest, but existing Google account does 
     ...response,
     created: true,
   });
+  (accountNeedsOnboarding as jest.Mock).mockResolvedValueOnce(true);
   await act(async () => {
     await current.googleLogin('google-id-token', user.name, user.sex);
   });
-  expect(activateAccount).toHaveBeenCalledWith(user, 'guest-1');
+  expect(activateAccount).toHaveBeenCalledWith(user);
+  expect(setAccountOnboarding).toHaveBeenCalledWith(user.id, true);
+  expect(current.onboardingRequired).toBe(true);
   expect(mockStored).not.toContain('google-id-token');
   await act(async () => current.logout());
   await act(async () => current.enterGuest());
@@ -211,7 +264,8 @@ test('new Google account adopts current guest, but existing Google account does 
   await act(async () => {
     await current.googleLogin('other-google-token');
   });
-  expect(activateAccount).toHaveBeenCalledWith(user, undefined);
+  expect(activateAccount).toHaveBeenCalledWith(user);
+  expect(current.onboardingRequired).toBe(false);
 });
 
 test('offline restore and server outage preserve valid cached account; profile edit updates its cache', async () => {
@@ -257,4 +311,16 @@ test('only new accounts require onboarding; completion persists per account and 
   expect(setAccountOnboarding).toHaveBeenLastCalledWith('user-1', false);
   expect(current.onboardingRequired).toBe(false);
   (accountNeedsOnboarding as jest.Mock).mockResolvedValue(false);
+});
+
+test('legacy authenticated recovery journals do not adopt guest records on restart', async () => {
+  mockStored = JSON.stringify({
+    status: 'authenticated',
+    ...response,
+    migrateGuestId: 'guest-1',
+  });
+  await mount();
+  expect(activateAccount).toHaveBeenCalledWith(user);
+  expect(pendingGuestUpgrade).not.toHaveBeenCalled();
+  expect(JSON.parse(mockStored!).migrateGuestId).toBeUndefined();
 });

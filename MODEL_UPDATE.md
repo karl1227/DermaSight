@@ -98,3 +98,177 @@ Replaced all four shipped classifier copies (`efficientnet_ham10000.tflite`, `sr
 - Initial graph layers (`DermaSight_EfficientNetV2S_Stratified_1/efficientnetv2-s_1/rescaling_1_1/...`) multiply input by `0.0078125` (`1/128`) and add `-1.0`, matching `tf.keras.applications.efficientnet_v2.preprocess_input` on raw `0–255` RGB `float32` inputs in `Model_Training_Kaggle.ipynb`.
 - Updated `CLASSIFIER_INPUT_SIZE` to `300`, `CLASSIFIER_MODEL_SHA256` to the new digest, `CAPTURE_INPUT_VERSION` to `original-jpeg-no-crop-v3-300`, preprocessing/quality checks, tests, and the Android JS bundle. Label order remains `AK, BCC, BKL, DF, MEL, NV, VASC`.
 - Supplied evaluation output and normalized confusion matrix (`model-audit/confusion-matrix-efficientnetv2s.png`): **87.30%** best stratified validation accuracy, **97.91%** best stratified validation AUC, and **87.45%** accuracy on the normalized confusion matrix (with **12.4%** true MEL→NV and **5.1%** true NV→MEL errors). See `model-audit/README.md` for full per-class recall.
+
+
+## December 10, 2026 — integrate latest teammate model without losing app work
+
+Fetched `origin/main` at `932c7e1` (EfficientNetV2S update), including the preceding model-loading commit `25b068e`. Saved all current project edits first in local checkpoint `ed8bbf4` on `codex/efficientnetv2s-model-update`; the machine-local VS Code port setting remains uncommitted. No push or database deletion was performed.
+
+Merged the model and matching 300×300 preprocessing/capture contract while retaining current authentication isolation, onboarding, progress UI, policy return links and other application work. The sole merge conflict was the generated Android JavaScript bundle, regenerated from the combined sources rather than selecting an older bundle.
+
+Verified all four model copies have SHA-256 `4d991007070c3793917d2181b18299fd7e05b12c1314cecedfd0b0506752466b` (22,397,616 bytes). Direct FlatBuffer inspection confirms float32 input `[1,300,300,3]`, float32 output `[1,7]`, and built-in operators only. The notebook's class order remains AK/BCC/BKL/DF/MEL/NV/VASC. Raw RGB input remains 0–255; U-Net cropping remains disabled, and confidence is not inflated.
+
+TypeScript and all 205 app tests passed; targeted ESLint has no errors (one existing inline-style warning). Android JavaScript bundling passed. Native build outcomes are recorded below when complete.
+
+The supplied audit figures (87.30% best validation accuracy, 87.45% confusion-matrix accuracy) are teammate-supplied evaluation claims. `Model_Training_Kaggle.ipynb` contains no saved outputs; the notebook was inspected without executing it. Training, TFLite numerical parity, and real-phone accuracy were not independently reproduced. A higher per-photo confidence score is not guaranteed.
+
+Native verification completed: Android `:app:assembleDebug` passed; iOS Debug generic-device build passed. Both classifier copies inside the built Android APK match the new expected model hash. No device install or on-phone inference was performed during this pull.
+
+
+## Low-confidence retake flow — December 10, 2026
+
+Below the existing 70% display cutoff, AI Classification now shows a shared retake guidance card instead of continuing to a lesion prediction. Guidance describes possible image/recognition limitations without asserting a measured cause. It offers Retake Image and Back to Home; a retake preserves entered context and starts a new capture with a fresh screening identifier. Direct navigation to Result is also guarded: below-cutoff results show guidance and cannot auto-save or manually save a completed screening. Existing historical records remain unchanged.
+
+The gate respects the model's raw-score threshold status so a below-70 score rounded to 70.0 cannot bypass it. It also rejects non-finite/out-of-range scores. Exactly 70% is allowed when not marked below threshold. Model weights, input requirements, probabilities and risk mappings are unchanged. All 222 app tests and TypeScript passed; targeted ESLint has no errors (one existing inline-style warning).
+
+
+## Gallery-only segmentation highlight trial — December 10, 2026
+
+Gallery entries now request the existing lesion segmenter after successful image/skin checks. Camera entries do not run it. The mask is calculated from the bounded, orientation-normalized preview; the same preview is used to place its suggested bounding box. EfficientNetV2S still receives the original supported JPEG (or existing conversion fallback), with unchanged 300×300 preprocessing, class order, confidence and threshold. No crop or mask replaces classifier input.
+
+The frozen gallery preview animates the actual returned box, then Review retains the highlight. Missing/failed/incompatible segmentation, invalid coordinates or nearly whole-image masks fall back to the normal original-image review without blocking analysis or fabricating a box. Cancellation checks prevent a late segmenter result from preparing a stale classifier tensor. Reduce Motion skips the animation. The capture metadata cache version was incremented.
+
+Direct FlatBuffer inspection confirms the segmentation asset has float32 input `[1,256,256,3]` and output `[1,256,256,1]`; runtime checks enforce that shape. Existing RGB/255 segmenter preprocessing is retained, not independently verified against a supplied segmentation training/export specification. This is an experimental localization preview, not evidence of segmentation accuracy or verified U-Net architecture. No native-device localization accuracy has yet been measured.
+
+All 230 app tests and TypeScript passed; targeted ESLint passed. Tests cover gallery-only execution, unchanged classifier source, orientation-preview coordinates, real-box animation without cropping, cancellation and fallback. Native model outputs in tests are mocked and do not establish localization accuracy.
+
+
+## Original/highlight result image viewer — December 10, 2026
+
+Result and saved Report now provide Original Image (first view) and Suggested Lesion Region (second view) with Next/Previous controls when gallery segmentation supplied valid bounds. The second view uses a green box over the same normalized preview used for segmentation; it is not fed back into EfficientNet. Missing bounds and legacy records retain a single original view, and missing preview files show an explicit fallback.
+
+Gallery annotation metadata is passed from Review through Classification to Result. A nullable `screenings.lesion_highlight` JSON column is added idempotently, without dropping records or changing ownership. On save, a second local preview file and its dimensions/bounds are preserved. Record deletion and Delete All remove both local images. No image blobs are stored in SQLite.
+
+TypeScript and all 235 tests passed, including viewer navigation, valid/malformed metadata, database persistence and old records without annotations, and image cleanup. Classifier weights, input pixels, threshold and scores are unchanged. Existing low-confidence attempts still do not reach/save a classification result.
+
+
+## Camera segmentation highlight enabled — December 10, 2026
+
+Enabled the same optional, non-blocking segmentation preview for explicit camera entries as gallery entries. After capture the frozen photo shows the actual suggested-region animation, Review retains the highlight, and Result/Report can show original and green-box carousel views using the existing annotation persistence. This runs after capture, not continuously over live video.
+
+The segmenter only annotates the normalized preview; the original supported photo remains the EfficientNetV2S input. Existing skin and quality gates remain unchanged. Missing or failed segmentation does not block an otherwise valid photo. The prepared-capture cache version is incremented to avoid reusing entries without the new camera metadata.
+
+All 237 app tests, TypeScript and targeted lint passed. Shared seven-class tests now exercise explicit camera and gallery segmentation options and verify that the original image/tensor and class mapping are retained. Real-phone localization accuracy still requires user inspection; tests mock model outputs.
+
+
+## Broad camera highlight correction — December 10, 2026
+
+The previous mask summary formed a single bounding box around all positive pixels, so scattered or broad segmentation could tint nearly the entire preview. Replaced that summary with largest four-connected component selection; broad components and frame-spanning boxes are omitted as display safeguards. Removed translucent box fill, leaving an outline. Capture preparation also rejects overly broad normalized bounding boxes, and its metadata cache version was incremented.
+
+These are preview/localization changes only; no classifier image, model weights, probability or 70% cutoff changes. No-highlight fallback remains non-blocking. All 239 tests and TypeScript passed, including new scattered-noise, full-mask and frame-border regressions. This corrects a confirmed code path, not proof of the exact native mask returned for the user's camera photo, nor a claim of improved segmentation accuracy.
+
+
+## Tighter lesion-region preview — December 10, 2026
+
+The user's phone screenshot showed an edge-connected background rectangle rather than the small intended lesion. Connected components are now filtered for interior location, limited image extent, bounded area and non-sparse occupancy before selecting the largest eligible region. Display padding changed from a minimum 12 mask pixels/20% to a minimum 2 pixels/8%. These conservative display rules can omit real edge lesions; they are not clinical thresholds and do not block classification. A missed lesion is not replaced with an arbitrary shrunken box.
+
+Cache metadata version incremented. All 241 tests, TypeScript and targeted lint passed, including a synthetic large-right-edge-plus-small-interior-region regression. The actual camera mask was not obtained from the screenshot; this improves a known failure pattern, not a validated guarantee of identifying the depicted mole. Classifier image, model and scores are unchanged.
+
+
+## False-positive highlight veto and repeated-retake audit — December 10, 2026
+
+User phone screenshots still showed off-target shadow boxes after connected-component filters. No verified segmentation training/export specification or pixel-mask ground truth was supplied, so this work does not claim that the automatic segmenter can reliably locate the small intended lesion. User explicitly declined manual box adjustment.
+
+Added an experimental, display-only surrounding-skin colour-support veto using the existing chroma conventions. It can suppress shadow/background proposals but cannot prove skin/lesion identity and may omit valid regions across lighting/skin tones. Failure only removes the proposed highlight, never changes classifier pixels or blocks an otherwise validated photo. Raw EfficientNet probabilities and threshold remain unchanged.
+
+Retake audit found that stale frozen-preview callbacks could navigate after a later attempt. Camera previews now carry their request generation and require a matching accepted generation; retake, blur and unmount invalidate it. The current focus is checked through a ref during async work, and stage/error/prepared state is cleared. New tests cover repeated camera/gallery accepted→rejected→accepted attempts using reused image paths, stale callbacks after both retake and a newer success, and blur during preparation. Existing Review retake/Retry Check and cache-owner/source/version guards remain covered.
+
+All 247 tests, TypeScript and targeted lint passed. Native inference/localisation accuracy has not been independently validated from the screenshots. A suitable phone-photo-trained segmenter/detector and labelled evaluation are still required to establish reliable automatic localisation.
+
+
+## Camera-only focused localisation trial — December 10, 2026
+
+User reported accepted gallery highlights but no camera box. No native mask or source image was supplied for this attempt, so no specific cause is claimed; rejection by localisation safeguards remains possible. Camera segmentation now tries the whole preview first and, only if no bounds are accepted, evaluates centre views covering 60% and 35% of the normalized image using an in-memory 768px detail view. Accepted local mask coordinates are mapped back to the normalized full preview. Gallery remains single-pass. No focused image or segmentation mask is passed to EfficientNet; its original image/preprocessing/score remain unchanged.
+
+At most three segmentation invocations occur, with cancellation checks between native passes. Review explains that a no-highlight result can still analyse the original image and offers retake. No false box or successful localisation is fabricated when all passes fail. This is an experimental multi-scale trial, not validated camera localisation performance.
+
+All 252 tests, TypeScript and targeted lint passed, including in-memory resampling/coordinate mapping, gallery single-pass behavior, bounded camera fallback, cancellation and no-region results.
+
+
+## Multiple suggested regions — December 10, 2026
+
+Changed mask summarisation from one largest eligible component to a list of eligible connected components. Each candidate retains the existing interior/shape/background safeguards; invalid, overlapping/nested duplicate and excessively broad boxes are omitted. Camera merges the whole-photo and two centred-view region lists instead of stopping at the first accepted box; gallery keeps its whole-photo path and can return multiple components. Annotation count is capped at 20 to bound clutter, not as an exhaustive lesion count.
+
+Camera/Review animate and number independent suggested boxes. All regions are carried through classification navigation into the original/highlight carousel and persisted in the existing nullable annotation JSON; old single-box records remain compatible. Stored annotation parsing filters invalid region coordinates. No manual selection, per-region diagnostic label or per-region confidence score was added. Review and result-image wording explicitly identify a single whole-photo classifier prediction; the classifier's original pixels/model/scores remain unchanged.
+
+All 257 tests and TypeScript passed, including multi-component masks, multiple overlay positions, merged camera scale detections and duplicate suppression. Targeted lint has no errors (one existing inline-style warning). These tests mock model outputs; detecting every visible lesion is not guaranteed, and this is not a validated multi-lesion diagnostic system.
+
+## Camera proposal refinement — December 10, 2026
+
+Camera-only highlighting now checks the segmenter's proposed regions against the 768px detailed preview already loaded for focus passes. Each proposal is compared with its surrounding colour variation, and compact connected areas with a distinct local contrast receive tighter, padded outlines. Uniform skin, isolated pixel noise, thin lines and contrast connected to the proposal boundary are omitted. Multiple supported areas remain separate; existing overlap removal still applies. Gallery highlighting is unchanged.
+
+This is an experimental display heuristic, not a newly trained or validated mole detector. It searches only inside model proposals and cannot recover a lesion that the segmenter missed entirely. Faint, low-contrast, edge-touching or unusual lesions can lose their highlight. No box is fabricated and an absent box does not establish that no lesion exists. A supported image can still be analysed without an outline. Real camera photos with labelled lesion regions are needed to measure detection/localisation performance; synthetic pixel fixtures and mocked inference do not establish accuracy.
+
+EfficientNetV2S weights, original camera/gallery classifier images, 300x300 RGB preprocessing, seven-class order and raw scores remain unchanged. Capture metadata version v11 invalidates stale annotations. TypeScript and targeted ESLint passed. The full app suite passed 265 tests before one additional colour-contrast fixture, which also passed separately (266 total test cases). Android JS bundle regenerated; physical-iPhone build/install verification recorded below.
+
+Physical iPhone build succeeded (`/tmp/dermasight-camera-refinement-ios-build.log`). First install lost its device connection; retry installed `com.emman.dermasight` successfully without uninstalling. Real-camera localisation remains to be checked on the phone.
+
+## Rectangular boxes with preview padding — December 10, 2026
+
+Changed the shared lesion overlay to square-corner rectangular boxes and expanded each drawn box by two React Native layout points on every side, clamped to the displayed photo edges. The gap stays visible at different preview sizes. Camera freeze/review and result/report use the same component. This is presentation-only: detection coordinates, classifier inputs, scores and stored annotations are unchanged. TypeScript and the 12 preview/carousel tests passed.
+
+## Gallery multiple-box flow verification — December 10, 2026
+
+Confirmed the installed gallery implementation already retains separate supported mask components, draws the shared rectangular padded boxes, and passes the complete region list into result/report metadata. Added regression fixtures for a two-component gallery mask and for Review passing both annotations while keeping the original classifier photo/tensor. All 33 focused segmentation, gallery review, preview, carousel and database tests passed; TypeScript passed. Native inference is mocked in these tests: they verify routing and geometry, not detection accuracy on real uploaded photos. No production behaviour or model was changed for this verification, so no reinstall is required.
+
+## Gallery multi-scale localisation and low-detail guidance — December 10, 2026
+
+The user reported missing gallery boxes and supplied the exact low-detail/blur rejection message. Inspection confirms the quality gate runs before segmentation and rejects when whole-image adjacent-luminance contrast is below 2. This heuristic is not proof of optical blur; smooth low-texture images can also fail. The sample previously supplied was only 559x504 pixels and about 12KB according to its source. No actual phone mask, sharpness value or labelled detection ground truth was obtained for that attempt.
+
+Gallery localisation previously ran only one 256x256 whole-photo pass. It now also processes four overlapping 60%-width/height views covering the whole normalized preview, using the existing 768px in-memory detail view. Each native output is mapped back to full-photo coordinates. Smaller local gallery boxes are considered before overlap removal, preventing a broad whole-photo proposal from suppressing distinct smaller tile regions. At most five model passes run sequentially, with cancellation checks between them. An optional tile failure preserves regions from other passes. There is no synthetic box when all masks fail. Camera retains its three existing views and camera-only refinement.
+
+The gallery blur/small-image messages now request a clear full-resolution original rather than telling the user to refocus an uploaded file; the frozen gallery error title is 'Choose a clearer photo'. The quality thresholds remain unchanged: missing image detail is not restored by interpolation and poor-quality photos are not forced into classification. Classification still uses the original supported image, unchanged EfficientNetV2S weights, 300x300 preprocessing and original scores. Preview rectangles retain their two-point display padding. Capture metadata version is v12 to invalidate older annotations.
+
+TypeScript, targeted lint, all 273 tests across 38 suites, and Android JS bundling passed. Tests cover off-centre mapping, multiple gallery components, broad-box suppression, cancellation, failed optional tiles, fresh retake validation and upload-specific low-detail rejection. Tests use synthetic masks/mocked native inference and do not measure real-image localisation accuracy. More true regions may be found at a larger scale, but false detections and missed lesions remain possible; no guarantee of exhaustive detection is made.
+
+Physical-iPhone build succeeded (`/tmp/dermasight-gallery-tiles-ios-build.log`). Installation was interrupted by a device connection reset; a subsequent device listing reported the iPhone unavailable. Installation of this gallery change is pending reconnection. The previously installed camera-refinement/padded-box build remains on the phone.
+
+Gallery update installation completed after the user reconnected and unlocked the iPhone. `devicectl` confirmed an in-place install of `com.emman.dermasight` (database sequence 1980), without uninstalling or deleting records.
+
+## Shared camera/gallery region support — December 10, 2026
+
+User screenshots showed tiny interior fragments, excessive boxes over normal texture, incomplete extents and missed visible regions. Gallery previously bypassed camera's RGB refinement and sorted the smallest native mask boxes first. Replaced that inconsistent selection with the same display-only image support check for both sources, before cross-scale suppression. The current model's actual native masks for those user attempts were not supplied, so the screenshots do not establish every contributing cause.
+
+For each mask proposal the helper checks bounded surrounding context (at most four windows, at most 512px each in the 768px preview). Connected colour-contrast components must overlap proposal pixels, have enclosing background context, sufficient compactness and local contrast, and surrounding skin-like colour support. A supported component can extend outside a tiny model seed to describe its visible extent; an unrelated nearby component cannot be selected merely because its bounding rectangle surrounds the seed. Tiny texture flecks relative to stronger regions in the same window are omitted. Fuller supported extents precede nested fragments in overlap removal. Gallery retains its full-photo plus four-quadrant inference; camera retains full-photo plus two centred inference passes. Refinement is limited to 20 distinct proposals with event-loop yields between groups, cancellation guards, and no fabricated fallback box. The heuristics are unvalidated display safeguards and may still miss lesions or retain false regions. Missing outlines do not block an otherwise valid image.
+
+Rectangular outlines and two-point display padding remain. Original EfficientNetV2S image bytes, 300x300 input handling, class order, weights, scores and 70% display gate are unchanged. Capture annotation version v13 prevents reuse of prepared v12 annotations. Previously saved reports retain their historic boxes; a new screening is required to evaluate the new annotation logic.
+
+All 276 tests across 38 suites, TypeScript, and targeted ESLint passed. Synthetic regressions cover tiny seed growth to a larger enclosed region, unrelated-spot rejection, separate spots, weak texture suppression, open shadows, uniform skin, camera/gallery shared rejection, cross-scale routing, cancellation and original classifier inputs.
+
+Additional local inspection used the unmodified public-domain NCI 9188 sample already saved in presentation-examples. With manually supplied broad, interior-fragment and plain-skin proposals, the shared refinement returned two visible pigmented-region extents, one larger connected extent, and zero boxes respectively. This exercised actual JPEG pixels but did not run the native segmentation model and is not an accuracy benchmark or replay of the supplied screenshots. Results are in `/tmp/dermasight-shared-box-photo-check.jsonl`.
+
+The newly supplied notebook was reviewed separately; it trains EfficientNetV2S classification and supplies no segmentation training/export contract. See model-audit/README.md for findings. No model assets were changed.
+
+Physical-iPhone build succeeded (`/tmp/dermasight-shared-box-ios-build.log`). The first installation attempt lost its device connection; retry successfully installed `com.emman.dermasight` in place (database sequence 1988), preserving the existing app data container.
+
+## Single-lesion focus and missing close-up box — December 11, 2026
+
+User requested focusing on a single lesion for both camera and gallery, then highlighted a centred close-up that displayed no reliable highlight. Both input sources now use the same full-photo and two centred focus passes, replacing the gallery's four-quadrant multi-lesion sweep. The shared image-supported candidates are reduced to at most one target: a dominant central region or a uniquely centred comparable region. Ambiguous competing regions yield no box rather than selecting arbitrarily or joining separate lesions. These spatial preferences are UI targeting heuristics, not lesion probabilities or diagnostic confidence. Guidance asks the user to centre one lesion. The carousel uses singular wording for new single-region annotations and retains plural wording for historic multi-region reports.
+
+Reproduced an image-support rejection using only the photograph rectangle displayed in the user's supplied screenshot, excluding patient information/UI. The screenshot is lower resolution than the original photo and no native segmentation mask was recovered from that attempt. With supplied centre, broad and fragment proposals, the former refinement returned no region. Instrumentation showed that smaller context windows included the region at their boundaries; the 512px cap prevented a wider background reference. A full-frame context produced an enclosed contrast component, but its padded box exceeded the previous unconditional 50%-area limit.
+
+Refinement can now use the full bounded 768px preview as context. Source-pixel padding is capped at six pixels, retaining two additional display points on every side of the rectangular box. Supported boxes below 70% area remain eligible; boxes at least 50% area additionally require enclosure away from photo edges, a centred box, and at least 50% foreground occupancy. Nearly frame-filling regions, open shadows, unsupported proposals and weak texture retain rejection safeguards. Repeating the same screenshot-only centre-proposal probe returned one box with normalized bounds approximately (0.129, 0.042, 0.807, 0.849). This is a qualitative image-support check, not native segmentation replay, a dermatologist annotation, or evidence that every photo now localises accurately. Probe code remains temporary at `/tmp/dermasight-centred-box-probe.cjs`; no patient screenshot or extracted image was added to the repository.
+
+No fallback rectangle is fabricated when the native segmenter supplies no supported proposal. Missing highlights remain non-blocking after existing skin/quality validation. EfficientNetV2S weights, original input photo, 300x300 RGB preprocessing, probabilities and confidence threshold are unchanged. Capture cache version v15 prevents reusing earlier prepared annotations. Existing saved reports are not rewritten; test using a fresh screening.
+
+All 282 tests across 39 suites, TypeScript, targeted ESLint and diff whitespace checks passed. New tests cover large centred close-ups, retained frame-filling rejection, dominant versus incidental spots, ambiguous alternatives, camera/gallery single-target mapping, cancellation and original-image classification. Native install status is recorded below.
+
+Android JS bundle and physical-iPhone build succeeded (`/tmp/dermasight-single-close-up-ios-build.log`). Installation failed with a device connection reset; a subsequent device listing reported the iPhone unavailable. The user was asked to reconnect and unlock the phone. v15 installation is pending; the previously installed v13 app was not uninstalled or its records removed.
+
+## Latest update refresh — December 11, 2026
+
+After the user reconnected the iPhone, installed the completed v15 close-up/single-target build in place (devicectl database sequence 2012). No uninstall or record deletion was performed. Restarted Metro on port 8081 and the local account service on port 3001; health checks returned `packager-status:running` and `{"ok":true}` respectively. This completes the previously pending installation.
+
+## Single-lesion scope guidance — December 11, 2026
+
+Kept v15 single-target selection for both camera and gallery. Home now explicitly describes screening one lesion at a time. Both captured-image and uploaded-image Review show the brief instruction: 'One lesion per screening. Use a clear photo with the lesion centred.' No classification, validation, box-selection or storage behaviour changed in this text update. Historic multi-box reports remain readable.
+
+TypeScript and 29 existing focused segmentation, target selection, gallery Review and Home tests passed. This confirms app behaviour/compatibility, not guaranteed localisation accuracy. Native deployment status is recorded below.
+
+The Android bundle and iPhone build succeeded. Native installation lost its device connection and the next device listing reported unavailable. The app remained connected to Metro as `com.emman.dermasight (iPhone)`, so the text-only update was delivered through the existing development connection using Metro's `/reload` endpoint. No new native modules or model assets are required for this guidance change; saved records are unchanged.
+
+Post-reload verification: Metro successfully served an iOS bundle containing both the new Review guidance and v15 single-target version. The iPhone inspector connection did not return after reload and devicectl continued to show the device unavailable. The user was asked to unlock and reopen DermaSight on the same Wi-Fi; on-phone loading of this final guidance revision is not yet confirmed.
+
+## Guidance update installation confirmed — December 11, 2026
+
+A subsequent device recheck reported the iPhone available/paired. Installed the completed single-lesion guidance build in place successfully (devicectl database sequence 2052). No app uninstall or data deletion was performed. The development server was running at the expected Mac address 192.168.100.117.

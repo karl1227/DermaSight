@@ -1,3 +1,4 @@
+import { deleteScreeningImages } from '../services/screeningImageCleanup';
 import { backToDashboard } from '../navigation/screeningFlow';
 import React, { useEffect, useState } from 'react';
 import {
@@ -19,7 +20,6 @@ import {
   a,
 } from '../components/AccountUI';
 import { useAuth } from '../auth/AuthContext';
-import { deleteLocalImage } from '../services/imageStorageService';
 import {
   deleteAllScreenings,
   getAllScreenings,
@@ -97,7 +97,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
               const records = await getAllScreenings(owner);
               await deleteAllScreenings(owner);
               await Promise.all(
-                records.map(record => deleteLocalImage(record.image_path)),
+                records.map(record => deleteScreeningImages(record)),
               );
               Alert.alert('Done', 'All screening records have been deleted.');
             } catch {

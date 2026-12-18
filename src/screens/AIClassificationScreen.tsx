@@ -1,4 +1,10 @@
-import { showScreeningResult } from '../navigation/screeningFlow';
+import {
+  showScreeningResult,
+  retakeScreeningImage,
+  returnToDashboard,
+} from '../navigation/screeningFlow';
+import { needsConfidenceRetake } from '../utils/confidenceGate';
+import { LowConfidenceGuidance } from '../components/LowConfidenceGuidance';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -18,6 +24,7 @@ import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList, ClassificationResult } from '../types';
 import { Colors, Typography, Spacing, Radius } from '../theme';
 import { runInference } from '../services/tfliteService';
+import Svg, { Circle } from 'react-native-svg';
 
 type Props = {
   navigation: NativeStackNavigationProp<RootStackParamList, 'AIClassification'>;
@@ -36,13 +43,21 @@ export const AIClassificationScreen: React.FC<Props> = ({
     imageData,
     imageType,
     preprocessingId,
+    lesionHighlight,
   } = route.params;
   const sourceImagePath = imagePath ?? imageUri;
 
-  const [progress, setProgress] = useState(0);
+  const [progress, setProgress] = useState(1);
   const [classificationResult, setClassificationResult] =
     useState<ClassificationResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const needsRetake =
+    !!classificationResult &&
+    needsConfidenceRetake(
+      classificationResult.confidenceScore,
+      classificationResult.thresholdStatus,
+    );
 
   const { width, height } = useWindowDimensions();
   const diameter = Math.max(180, Math.min(width - 100, height * 0.36, 320));
@@ -51,6 +66,8 @@ export const AIClassificationScreen: React.FC<Props> = ({
     height: diameter,
     borderRadius: diameter / 2,
   };
+  const ringRadius = (diameter - 6) / 2;
+  const ringCircumference = 2 * Math.PI * ringRadius;
   const [reduceMotion, setReduceMotion] = useState(true);
   const [foreground, setForeground] = useState(
     AppState.currentState === 'active',
@@ -82,7 +99,7 @@ export const AIClassificationScreen: React.FC<Props> = ({
   useEffect(() => {
     rotateAnim.setValue(0);
     pulseAnim.setValue(0);
-    if (error || reduceMotion || !foreground) return;
+    if (error || needsRetake || reduceMotion || !foreground) return;
     const spinner = Animated.loop(
       Animated.timing(rotateAnim, {
         toValue: 1,
@@ -113,20 +130,33 @@ export const AIClassificationScreen: React.FC<Props> = ({
       spinner.stop();
       pulse.stop();
     };
-  }, [rotateAnim, pulseAnim, error, reduceMotion, foreground]);
+  }, [rotateAnim, pulseAnim, error, needsRetake, reduceMotion, foreground]);
 
   useEffect(() => {
     let cancelled = false;
+    let displayedProgress = 1;
+    let completedResult: ClassificationResult | null = null;
+    setProgress(1);
+    setClassificationResult(null);
+    setError(null);
+
+    // TFLite does not expose fractional progress. This is a presentation
+    // animation, capped below completion until real inference succeeds.
+    const progressTimer = setInterval(() => {
+      if (cancelled) return;
+      displayedProgress = Math.min(
+        completedResult ? 100 : 95,
+        displayedProgress + 1,
+      );
+      setProgress(displayedProgress);
+      if (completedResult && displayedProgress === 100) {
+        clearInterval(progressTimer);
+        setClassificationResult(completedResult);
+      }
+    }, 30);
 
     const runClassification = async () => {
       try {
-        setProgress(0);
-        setClassificationResult(null);
-        setError(null);
-        setProgress(10);
-
-        setProgress(35);
-
         const result = await runInference(
           {
             base64: imageData,
@@ -138,19 +168,22 @@ export const AIClassificationScreen: React.FC<Props> = ({
         );
 
         if (cancelled) return;
-        setProgress(100);
-        setClassificationResult(result);
+        completedResult = result;
       } catch (err) {
         if (cancelled) return;
+        clearInterval(progressTimer);
         const message =
           err instanceof Error ? err.message : 'Unknown runtime error';
         setError(`Classification failed: ${message}`);
       }
     };
 
-    runClassification();
+    // Give the initial 1% frame time to appear before native work starts.
+    const startTimer = setTimeout(runClassification, 120);
     return () => {
       cancelled = true;
+      clearTimeout(startTimer);
+      clearInterval(progressTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [imagePath, imageUri, patientInfo, symptoms, preprocessingId]);
@@ -161,12 +194,20 @@ export const AIClassificationScreen: React.FC<Props> = ({
   });
 
   const handleContinue = () => {
-    if (!classificationResult) return;
+    if (
+      !classificationResult ||
+      needsConfidenceRetake(
+        classificationResult.confidenceScore,
+        classificationResult.thresholdStatus,
+      )
+    )
+      return;
     showScreeningResult(navigation, {
       patientInfo,
       symptoms,
       imageUri,
       result: classificationResult,
+      lesionHighlight,
     });
   };
 
@@ -186,75 +227,110 @@ export const AIClassificationScreen: React.FC<Props> = ({
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.progressCenter}>
-          <View
-            style={[
-              styles.progressStage,
-              { width: diameter + 64, height: diameter + 64 },
-            ]}
-          >
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                styles.halo,
-                circleSize,
-                {
-                  opacity: pulseAnim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0.18, 0.4],
-                  }),
-                  transform: [
-                    {
-                      scale: pulseAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [1.08, 1.2],
-                      }),
-                    },
-                  ],
-                },
-              ]}
-            />
+        {!needsRetake && (
+          <View style={styles.progressCenter}>
             <View
-              pointerEvents="none"
               style={[
-                styles.orbit,
-                {
-                  width: diameter + 36,
-                  height: diameter + 36,
-                  borderRadius: (diameter + 36) / 2,
-                },
+                styles.progressStage,
+                { width: diameter + 64, height: diameter + 64 },
               ]}
-            />
-            <View style={[styles.progressCircleOuter, circleSize]}>
+            >
               <Animated.View
+                pointerEvents="none"
                 style={[
-                  styles.progressSpinner,
+                  styles.halo,
                   circleSize,
-                  { transform: [{ rotate: spin }] },
+                  {
+                    opacity: pulseAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0.18, 0.4],
+                    }),
+                    transform: [
+                      {
+                        scale: pulseAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [1.08, 1.2],
+                        }),
+                      },
+                    ],
+                  },
                 ]}
+              />
+              <View
+                pointerEvents="none"
+                style={[
+                  styles.orbit,
+                  {
+                    width: diameter + 36,
+                    height: diameter + 36,
+                    borderRadius: (diameter + 36) / 2,
+                  },
+                ]}
+              />
+              <View
+                style={[styles.progressCircleOuter, circleSize]}
+                accessibilityRole="progressbar"
+                accessibilityLabel="Image analysis"
+                accessibilityValue={{
+                  min: 0,
+                  max: 100,
+                  now: progress,
+                  text: error
+                    ? 'Analysis failed'
+                    : classificationResult
+                    ? 'Analysis complete'
+                    : `Estimated processing progress ${progress}%`,
+                }}
               >
-                <View style={[styles.spinnerArc, circleSize]} />
-              </Animated.View>
-              <View style={styles.progressInner}>
-                <Text
+                <Animated.View
                   style={[
-                    styles.progressPercent,
-                    { fontSize: diameter * 0.23 },
+                    styles.progressSpinner,
+                    circleSize,
+                    { transform: [{ rotate: spin }] },
                   ]}
                 >
-                  {progress}%
-                </Text>
-                <Text style={styles.progressLabel}>
-                  {error
-                    ? 'Unable to analyze'
-                    : classificationResult
-                    ? 'Complete'
-                    : 'Processing'}
-                </Text>
+                  <Svg width={diameter} height={diameter}>
+                    <Circle
+                      cx={diameter / 2}
+                      cy={diameter / 2}
+                      r={ringRadius}
+                      fill="none"
+                      stroke={Colors.primary}
+                      strokeWidth={4}
+                      strokeLinecap="round"
+                      strokeDasharray={`${ringCircumference} ${ringCircumference}`}
+                      strokeDashoffset={
+                        ringCircumference * (1 - progress / 100)
+                      }
+                      transform={`rotate(-90 ${diameter / 2} ${diameter / 2})`}
+                    />
+                  </Svg>
+                </Animated.View>
+                <View style={styles.progressInner}>
+                  <Text
+                    style={[
+                      styles.progressPercent,
+                      { fontSize: diameter * 0.23 },
+                    ]}
+                  >
+                    {progress}%
+                  </Text>
+                  <Text style={styles.progressLabel}>
+                    {error
+                      ? 'Unable to analyze'
+                      : classificationResult
+                      ? needsConfidenceRetake(
+                          classificationResult.confidenceScore,
+                        )
+                        ? 'Please retake'
+                        : 'Complete'
+                      : 'Processing'}
+                  </Text>
+                </View>
               </View>
             </View>
           </View>
-        </View>
+        )}
 
         {error && (
           <View style={styles.errorCard}>
@@ -278,6 +354,7 @@ export const AIClassificationScreen: React.FC<Props> = ({
                     imageData,
                     imageType,
                     preprocessingId,
+                    lesionHighlight,
                   })
                 }
                 activeOpacity={0.8}
@@ -290,17 +367,40 @@ export const AIClassificationScreen: React.FC<Props> = ({
           </View>
         )}
 
-        {classificationResult && !error && (
-          <TouchableOpacity
-            style={styles.continueBtn}
-            onPress={handleContinue}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.continueBtnText}>
-              Continue to Screening Result
-            </Text>
-          </TouchableOpacity>
-        )}
+        {classificationResult &&
+          !error &&
+          needsConfidenceRetake(
+            classificationResult.confidenceScore,
+            classificationResult.thresholdStatus,
+          ) && (
+            <LowConfidenceGuidance
+              onRetake={() =>
+                retakeScreeningImage(navigation, {
+                  patientInfo,
+                  symptoms,
+                  imageUri,
+                  result: classificationResult,
+                })
+              }
+              onHome={() => returnToDashboard(navigation)}
+            />
+          )}
+        {classificationResult &&
+          !error &&
+          !needsConfidenceRetake(
+            classificationResult.confidenceScore,
+            classificationResult.thresholdStatus,
+          ) && (
+            <TouchableOpacity
+              style={styles.continueBtn}
+              onPress={handleContinue}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.continueBtnText}>
+                Continue to Screening Result
+              </Text>
+            </TouchableOpacity>
+          )}
       </ScrollView>
     </View>
   );
@@ -364,15 +464,6 @@ const styles = StyleSheet.create({
     width: 140,
     height: 140,
     borderRadius: 70,
-  },
-  spinnerArc: {
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    borderWidth: 4,
-    borderColor: 'transparent',
-    borderTopColor: Colors.primary,
-    borderRightColor: Colors.primary,
   },
   progressInner: { alignItems: 'center' },
   progressPercent: {

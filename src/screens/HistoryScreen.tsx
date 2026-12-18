@@ -1,3 +1,4 @@
+import { deleteScreeningImages } from '../services/screeningImageCleanup';
 import { screeningLabel } from '../utils/screeningInformation';
 import { startNewScreening } from '../navigation/screeningFlow';
 import React, { useCallback, useState } from 'react';
@@ -27,7 +28,6 @@ import {
 import { Colors, Typography, Spacing, Radius, Shadow } from '../theme';
 import { useAuth } from '../auth/AuthContext';
 import { getAllScreenings, deleteScreening } from '../database/database';
-import { deleteLocalImage } from '../services/imageStorageService';
 import {
   formatDate,
   formatConfidence,
@@ -89,7 +89,7 @@ export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
             if (!owner) return;
             try {
               await deleteScreening(item.id!, owner);
-              await deleteLocalImage(item.image_path);
+              await deleteScreeningImages(item);
               await loadRecords();
             } catch {
               Alert.alert('Could not delete record', 'Please try again.');

@@ -1,4 +1,3 @@
-import { returnToDashboard } from '../navigation/screeningFlow';
 import React, { useRef, useState } from 'react';
 import {
   View,
@@ -14,7 +13,6 @@ import {
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types';
 import { Colors, Typography, Spacing, Radius } from '../theme';
-import { useAuth } from '../auth/AuthContext';
 
 const { width } = Dimensions.get('window');
 
@@ -111,21 +109,15 @@ const ICONS = { phone: PhoneIcon, checklist: ChecklistIcon, chip: ChipIcon };
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
 export const OnboardingScreen: React.FC<Props> = ({ navigation }) => {
-  const auth = useAuth();
   const [finishing, setFinishing] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const flatListRef = useRef<FlatList<OnboardingSlide>>(null);
 
   const finish = async () => {
     if (finishing) return;
-    if (auth.state.status !== 'authenticated') {
-      navigation.replace('Landing');
-      return;
-    }
     setFinishing(true);
     try {
-      await auth.completeOnboarding();
-      returnToDashboard(navigation);
+      navigation.replace('MedicalDisclaimer');
     } catch {
       Alert.alert(
         'Could not finish setup',

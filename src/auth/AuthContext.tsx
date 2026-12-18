@@ -15,8 +15,6 @@ import {
   endGuestSession,
   hasCompletedFirstRun,
   isActiveGuest,
-  stageGuestUpgrade,
-  pendingGuestUpgrade,
   accountNeedsOnboarding,
   setAccountOnboarding,
 } from '../database/database';
@@ -106,6 +104,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         typeof session.guestSessionId === 'string' &&
         (await isActiveGuest(session.guestSessionId))
       ) {
+        setOnboardingRequired(session.onboardingCompleted === false);
         setState(session);
         return;
       }
@@ -131,7 +130,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           )
             throw err;
         }
-        await activateAccount(user, session.migrateGuestId);
+        await activateAccount(user);
         const restored: Session = {
           status: 'authenticated',
           user,
@@ -180,29 +179,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setBusy(false);
     }
   }
-  async function activate(
-    response: AccountResponse,
-    guestId?: string,
-    created = false,
-  ) {
+  async function activate(response: AccountResponse, created = false) {
     if (created) await setAccountOnboarding(response.user.id, true);
     const staged: Session = {
       status: 'authenticated',
       ...response,
-      ...(guestId ? { migrateGuestId: guestId } : {}),
     };
-    // Journal in secure storage first: if SQLite fails, retry can finish adoption safely.
-    if (guestId) await stageGuestUpgrade(response.user.id, guestId);
+    // Account activation never transfers guest ownership.
     try {
       await persist(staged);
     } catch {
       accountApi.logout(response.token).catch(() => {});
       throw new AccountError(
-        'Your account was created, but the session could not be saved. Sign in to finish restoring your guest scans.',
+        'Your session could not be saved. Sign in again. Your existing records are preserved.',
       );
     }
     try {
-      await activateAccount(response.user, guestId);
+      await activateAccount(response.user);
       const session: Session = { status: 'authenticated', ...response };
       await persist(session);
       setOnboardingRequired(await accountNeedsOnboarding(response.user.id));
@@ -229,8 +222,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     consentCompleted,
     onboardingRequired,
     completeOnboarding: async () => {
-      if (state.status !== 'authenticated') return;
-      await setAccountOnboarding(state.user.id, false);
+      if (state.status === 'guest') {
+        const completed: Session = { ...state, onboardingCompleted: true };
+        await persist(completed);
+        setState(completed);
+      } else if (state.status === 'authenticated') {
+        await setAccountOnboarding(state.user.id, false);
+      } else {
+        throw new AccountError('Start a guest session or sign in first.');
+      }
       setOnboardingRequired(false);
     },
     completeConsent: () => setConsentCompleted(true),
@@ -241,9 +241,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (state.status === 'authenticated')
           throw new AccountError('Sign out before starting a guest session.');
         const id = await createGuestSession();
-        const session: Session = { status: 'guest', guestSessionId: id };
+        const session: Session = {
+          status: 'guest',
+          guestSessionId: id,
+          onboardingCompleted: false,
+        };
         try {
           await persist(session);
+          setOnboardingRequired(true);
           setState(session);
         } catch {
           await endGuestSession(id);
@@ -258,13 +263,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           email.trim().toLowerCase(),
           password,
         );
-        await activate(response, await pendingGuestUpgrade(response.user.id));
-        // Ordinary sign-in never adopts guest records; only an unfinished verified signup can resume.
+        await activate(response);
       }),
     signup: (email, password, name, sex) =>
       run(async () => {
-        const guestId =
-          state.status === 'guest' ? state.guestSessionId : undefined;
         await activate(
           await accountApi.signup(
             email.trim().toLowerCase(),
@@ -272,7 +274,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             name.trim(),
             sex,
           ),
-          guestId,
           true,
         );
       }),
@@ -285,11 +286,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setPendingGoogle({ ...response, idToken });
           return;
         }
-        const guestId =
-          response.created && state.status === 'guest'
-            ? state.guestSessionId
-            : await pendingGuestUpgrade(response.user.id);
-        await activate(response, guestId, response.created);
+        await activate(response, response.created);
         setPendingGoogle(null);
       });
       return completion;
@@ -340,6 +337,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // Preserve local rows but close this session; the next guest gets a new UUID.
           await endGuestSession(previous.guestSessionId);
         }
+        setOnboardingRequired(false);
         setState({ status: 'unauthenticated' });
         clearGoogleSession().catch(() => {});
         if (previous.status === 'authenticated')
