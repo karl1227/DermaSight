@@ -1,4 +1,10 @@
-import { showScreeningResult } from '../navigation/screeningFlow';
+import {
+  showScreeningResult,
+  retakeScreeningImage,
+  returnToDashboard,
+} from '../navigation/screeningFlow';
+import { needsConfidenceRetake } from '../utils/confidenceGate';
+import { LowConfidenceGuidance } from '../components/LowConfidenceGuidance';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -37,6 +43,7 @@ export const AIClassificationScreen: React.FC<Props> = ({
     imageData,
     imageType,
     preprocessingId,
+    lesionHighlight,
   } = route.params;
   const sourceImagePath = imagePath ?? imageUri;
 
@@ -44,6 +51,13 @@ export const AIClassificationScreen: React.FC<Props> = ({
   const [classificationResult, setClassificationResult] =
     useState<ClassificationResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const needsRetake =
+    !!classificationResult &&
+    needsConfidenceRetake(
+      classificationResult.confidenceScore,
+      classificationResult.thresholdStatus,
+    );
 
   const { width, height } = useWindowDimensions();
   const diameter = Math.max(180, Math.min(width - 100, height * 0.36, 320));
@@ -85,7 +99,7 @@ export const AIClassificationScreen: React.FC<Props> = ({
   useEffect(() => {
     rotateAnim.setValue(0);
     pulseAnim.setValue(0);
-    if (error || reduceMotion || !foreground) return;
+    if (error || needsRetake || reduceMotion || !foreground) return;
     const spinner = Animated.loop(
       Animated.timing(rotateAnim, {
         toValue: 1,
@@ -116,7 +130,7 @@ export const AIClassificationScreen: React.FC<Props> = ({
       spinner.stop();
       pulse.stop();
     };
-  }, [rotateAnim, pulseAnim, error, reduceMotion, foreground]);
+  }, [rotateAnim, pulseAnim, error, needsRetake, reduceMotion, foreground]);
 
   useEffect(() => {
     let cancelled = false;
@@ -180,12 +194,20 @@ export const AIClassificationScreen: React.FC<Props> = ({
   });
 
   const handleContinue = () => {
-    if (!classificationResult) return;
+    if (
+      !classificationResult ||
+      needsConfidenceRetake(
+        classificationResult.confidenceScore,
+        classificationResult.thresholdStatus,
+      )
+    )
+      return;
     showScreeningResult(navigation, {
       patientInfo,
       symptoms,
       imageUri,
       result: classificationResult,
+      lesionHighlight,
     });
   };
 
@@ -205,102 +227,110 @@ export const AIClassificationScreen: React.FC<Props> = ({
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.progressCenter}>
-          <View
-            style={[
-              styles.progressStage,
-              { width: diameter + 64, height: diameter + 64 },
-            ]}
-          >
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                styles.halo,
-                circleSize,
-                {
-                  opacity: pulseAnim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0.18, 0.4],
-                  }),
-                  transform: [
-                    {
-                      scale: pulseAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [1.08, 1.2],
-                      }),
-                    },
-                  ],
-                },
-              ]}
-            />
+        {!needsRetake && (
+          <View style={styles.progressCenter}>
             <View
-              pointerEvents="none"
               style={[
-                styles.orbit,
-                {
-                  width: diameter + 36,
-                  height: diameter + 36,
-                  borderRadius: (diameter + 36) / 2,
-                },
+                styles.progressStage,
+                { width: diameter + 64, height: diameter + 64 },
               ]}
-            />
-            <View
-              style={[styles.progressCircleOuter, circleSize]}
-              accessibilityRole="progressbar"
-              accessibilityLabel="Image analysis"
-              accessibilityValue={{
-                min: 0,
-                max: 100,
-                now: progress,
-                text: error
-                  ? 'Analysis failed'
-                  : classificationResult
-                  ? 'Analysis complete'
-                  : `Estimated processing progress ${progress}%`,
-              }}
             >
               <Animated.View
+                pointerEvents="none"
                 style={[
-                  styles.progressSpinner,
+                  styles.halo,
                   circleSize,
-                  { transform: [{ rotate: spin }] },
+                  {
+                    opacity: pulseAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0.18, 0.4],
+                    }),
+                    transform: [
+                      {
+                        scale: pulseAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [1.08, 1.2],
+                        }),
+                      },
+                    ],
+                  },
                 ]}
+              />
+              <View
+                pointerEvents="none"
+                style={[
+                  styles.orbit,
+                  {
+                    width: diameter + 36,
+                    height: diameter + 36,
+                    borderRadius: (diameter + 36) / 2,
+                  },
+                ]}
+              />
+              <View
+                style={[styles.progressCircleOuter, circleSize]}
+                accessibilityRole="progressbar"
+                accessibilityLabel="Image analysis"
+                accessibilityValue={{
+                  min: 0,
+                  max: 100,
+                  now: progress,
+                  text: error
+                    ? 'Analysis failed'
+                    : classificationResult
+                    ? 'Analysis complete'
+                    : `Estimated processing progress ${progress}%`,
+                }}
               >
-                <Svg width={diameter} height={diameter}>
-                  <Circle
-                    cx={diameter / 2}
-                    cy={diameter / 2}
-                    r={ringRadius}
-                    fill="none"
-                    stroke={Colors.primary}
-                    strokeWidth={4}
-                    strokeLinecap="round"
-                    strokeDasharray={`${ringCircumference} ${ringCircumference}`}
-                    strokeDashoffset={ringCircumference * (1 - progress / 100)}
-                    transform={`rotate(-90 ${diameter / 2} ${diameter / 2})`}
-                  />
-                </Svg>
-              </Animated.View>
-              <View style={styles.progressInner}>
-                <Text
+                <Animated.View
                   style={[
-                    styles.progressPercent,
-                    { fontSize: diameter * 0.23 },
+                    styles.progressSpinner,
+                    circleSize,
+                    { transform: [{ rotate: spin }] },
                   ]}
                 >
-                  {progress}%
-                </Text>
-                <Text style={styles.progressLabel}>
-                  {error
-                    ? 'Unable to analyze'
-                    : classificationResult
-                    ? 'Complete'
-                    : 'Processing'}
-                </Text>
+                  <Svg width={diameter} height={diameter}>
+                    <Circle
+                      cx={diameter / 2}
+                      cy={diameter / 2}
+                      r={ringRadius}
+                      fill="none"
+                      stroke={Colors.primary}
+                      strokeWidth={4}
+                      strokeLinecap="round"
+                      strokeDasharray={`${ringCircumference} ${ringCircumference}`}
+                      strokeDashoffset={
+                        ringCircumference * (1 - progress / 100)
+                      }
+                      transform={`rotate(-90 ${diameter / 2} ${diameter / 2})`}
+                    />
+                  </Svg>
+                </Animated.View>
+                <View style={styles.progressInner}>
+                  <Text
+                    style={[
+                      styles.progressPercent,
+                      { fontSize: diameter * 0.23 },
+                    ]}
+                  >
+                    {progress}%
+                  </Text>
+                  <Text style={styles.progressLabel}>
+                    {error
+                      ? 'Unable to analyze'
+                      : classificationResult
+                      ? needsConfidenceRetake(
+                          classificationResult.confidenceScore,
+                        )
+                        ? 'Please retake'
+                        : 'Complete'
+                      : 'Processing'}
+                  </Text>
+                </View>
               </View>
             </View>
           </View>
-        </View>
+        )}
 
         {error && (
           <View style={styles.errorCard}>
@@ -324,6 +354,7 @@ export const AIClassificationScreen: React.FC<Props> = ({
                     imageData,
                     imageType,
                     preprocessingId,
+                    lesionHighlight,
                   })
                 }
                 activeOpacity={0.8}
@@ -336,17 +367,40 @@ export const AIClassificationScreen: React.FC<Props> = ({
           </View>
         )}
 
-        {classificationResult && !error && (
-          <TouchableOpacity
-            style={styles.continueBtn}
-            onPress={handleContinue}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.continueBtnText}>
-              Continue to Screening Result
-            </Text>
-          </TouchableOpacity>
-        )}
+        {classificationResult &&
+          !error &&
+          needsConfidenceRetake(
+            classificationResult.confidenceScore,
+            classificationResult.thresholdStatus,
+          ) && (
+            <LowConfidenceGuidance
+              onRetake={() =>
+                retakeScreeningImage(navigation, {
+                  patientInfo,
+                  symptoms,
+                  imageUri,
+                  result: classificationResult,
+                })
+              }
+              onHome={() => returnToDashboard(navigation)}
+            />
+          )}
+        {classificationResult &&
+          !error &&
+          !needsConfidenceRetake(
+            classificationResult.confidenceScore,
+            classificationResult.thresholdStatus,
+          ) && (
+            <TouchableOpacity
+              style={styles.continueBtn}
+              onPress={handleContinue}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.continueBtnText}>
+                Continue to Screening Result
+              </Text>
+            </TouchableOpacity>
+          )}
       </ScrollView>
     </View>
   );

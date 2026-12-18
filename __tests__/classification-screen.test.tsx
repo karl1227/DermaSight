@@ -68,7 +68,7 @@ async function finishAnimation() {
 }
 test('completion keeps only progress and Continue, preserving the model result handoff', async () => {
   const result = {
-    confidenceScore: 42,
+    confidenceScore: 88,
     predictedLesionType: 'Melanocytic Nevi',
   };
   (runInference as jest.Mock).mockResolvedValue(result);
@@ -119,7 +119,7 @@ test('failure retains Back/Retry and cannot claim 100% completion', async () => 
 });
 
 test('completion keeps both ambient animations running until the screen is left', async () => {
-  (runInference as jest.Mock).mockResolvedValue({ confidenceScore: 42 });
+  (runInference as jest.Mock).mockResolvedValue({ confidenceScore: 88 });
   await mount();
   await finishAnimation();
   expect(texts()).toContain('100%');
@@ -138,7 +138,7 @@ test('Reduce Motion keeps the completed display static', async () => {
   (AccessibilityInfo.isReduceMotionEnabled as jest.Mock).mockResolvedValue(
     true,
   );
-  (runInference as jest.Mock).mockResolvedValue({ confidenceScore: 42 });
+  (runInference as jest.Mock).mockResolvedValue({ confidenceScore: 88 });
   await mount();
   await finishAnimation();
   expect(texts()).toContain('100%');
@@ -146,7 +146,7 @@ test('Reduce Motion keeps the completed display static', async () => {
 });
 
 test('fast inference still displays sequential progress from 1% before completion', async () => {
-  (runInference as jest.Mock).mockResolvedValue({ confidenceScore: 42 });
+  (runInference as jest.Mock).mockResolvedValue({ confidenceScore: 88 });
   await mount();
   expect(texts()).toContain('1%');
   expect(runInference).not.toHaveBeenCalled();
@@ -174,7 +174,7 @@ test('slow inference cannot show 100% or Continue before it succeeds', async () 
   expect(texts()).toContain('95%');
   expect(texts()).not.toContain('100%');
   expect(texts()).not.toContain('Continue to Screening Result');
-  await act(async () => resolve({ confidenceScore: 42 }));
+  await act(async () => resolve({ confidenceScore: 88 }));
   await advance(150);
   expect(texts()).toContain('100%');
 });
@@ -184,4 +184,52 @@ test('leaving before the initial frame completes cancels scheduled inference', a
   await act(async () => tree.unmount());
   await advance(5000);
   expect(runInference).not.toHaveBeenCalled();
+});
+
+test.each([0, 42, 69.9])(
+  'score %s blocks prediction and offers a new capture with the same context',
+  async confidenceScore => {
+    (runInference as jest.Mock).mockResolvedValue({
+      confidenceScore,
+      predictedLesionType: 'Melanoma',
+    });
+    await mount();
+    await finishAnimation();
+    expect(texts()).toContain('Low confidence — please try again');
+    expect(texts()).not.toContain('Continue to Screening Result');
+    expect(texts().join(' ')).not.toContain('Melanoma');
+    const label = tree.root
+      .findAllByType(Text)
+      .find(node => node.props.children === 'Retake Image')!;
+    let button = label.parent;
+    while (button && typeof button.props.onPress !== 'function')
+      button = button.parent;
+    await act(async () => button!.props.onPress());
+    expect(navigation.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'RESET',
+        payload: expect.objectContaining({
+          routes: [
+            expect.objectContaining({ name: 'MainTabs' }),
+            expect.objectContaining({
+              name: 'Camera',
+              params: expect.objectContaining({
+                symptoms: params.symptoms,
+                patientInfo: expect.objectContaining({
+                  screeningId: 'test-id',
+                }),
+              }),
+            }),
+          ],
+        }),
+      }),
+    );
+  },
+);
+test('exactly 70 percent can continue to the result', async () => {
+  (runInference as jest.Mock).mockResolvedValue({ confidenceScore: 70 });
+  await mount();
+  await finishAnimation();
+  expect(texts()).toContain('Continue to Screening Result');
+  expect(texts()).not.toContain('Low confidence — please try again');
 });

@@ -121,6 +121,10 @@ async function initialize(): Promise<void> {
       );
     if (!columns.includes('screening_id'))
       await tx.execute('ALTER TABLE screenings ADD COLUMN screening_id TEXT');
+    if (!columns.includes('lesion_highlight'))
+      await tx.execute(
+        'ALTER TABLE screenings ADD COLUMN lesion_highlight TEXT',
+      );
     if (!columns.includes('occupation'))
       await tx.execute('ALTER TABLE screenings ADD COLUMN occupation TEXT');
     if (!columns.includes('sunburn_history'))
@@ -208,8 +212,8 @@ export async function insertScreening(
       selected_symptoms, abcde_answers, image_path,
       predicted_lesion_type, confidence_score, screening_status,
       threshold_status, matching_visual_features, recommendation_basis,
-      recommendation, created_at, occupation, sunburn_history
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(screening_id) DO NOTHING`,
+      recommendation, created_at, occupation, sunburn_history, lesion_highlight
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(screening_id) DO NOTHING`,
     [
       record.screening_id,
       ownership.column === 'user_id' ? owner.id : null,
@@ -232,6 +236,7 @@ export async function insertScreening(
       record.created_at,
       record.occupation ?? null,
       record.sunburn_history ?? null,
+      record.lesion_highlight ?? null,
     ],
   );
 

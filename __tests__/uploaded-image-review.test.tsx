@@ -3,6 +3,7 @@ import Renderer, { act } from 'react-test-renderer';
 import { AccessibilityInfo, InteractionManager, Text } from 'react-native';
 import { ConfirmImageScreen } from '../src/screens/ConfirmImageScreen';
 import { AppButton } from '../src/components/AppButton';
+import { LesionRegionPreview } from '../src/components/LesionRegionPreview';
 import { prepareCapture } from '../src/services/capturePreparationService';
 jest.mock('../src/services/capturePreparationService', () => ({
   prepareCapture: jest.fn(),
@@ -57,6 +58,7 @@ test('non-skin upload shows error and blocks Analyze even if its handler is invo
     undefined,
     expect.any(Function),
     expect.any(Function),
+    { entry: 'gallery' },
   );
   expect(
     tree.root
@@ -102,6 +104,44 @@ test('accepted upload sends the full-photo tensor to classification without crop
     imageType: 'image/jpeg',
     preprocessingId: 'prepared-upload',
   });
+});
+test('gallery review displays all detected boxes and carries them to results without changing the classifier photo', async () => {
+  const regions = [
+    { left: 0.2, top: 0.3, right: 0.3, bottom: 0.4 },
+    { left: 0.6, top: 0.5, right: 0.7, bottom: 0.6 },
+  ];
+  prepare.mockResolvedValue({
+    image: { uri: 'file:///raw.jpg', path: '/raw.jpg' },
+    originalImage: { uri: 'file:///preview.jpg', width: 600, height: 450 },
+    lesionBounds: regions[0],
+    lesionRegions: regions,
+    cropped: false,
+    preprocessing: { id: 'multiple-gallery-tensor' },
+    validationMethod: 'appearance',
+  });
+  await mount();
+  expect(tree.root.findByType(LesionRegionPreview).props.regions).toEqual(
+    regions,
+  );
+  const analyze = tree.root
+    .findAllByType(AppButton)
+    .find(node => node.props.label === 'Analyze Image')!;
+  await act(async () => analyze.props.onPress());
+  expect(navigation.push).toHaveBeenCalledWith(
+    'AIClassification',
+    expect.objectContaining({
+      imageUri: 'file:///raw.jpg',
+      imagePath: '/raw.jpg',
+      preprocessingId: 'multiple-gallery-tensor',
+      lesionHighlight: {
+        uri: 'file:///preview.jpg',
+        width: 600,
+        height: 450,
+        bounds: regions[0],
+        regions,
+      },
+    }),
+  );
 });
 
 test('retake invalidates an accepted image and rechecks even a reused image path', async () => {

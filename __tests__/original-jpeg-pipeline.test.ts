@@ -1,3 +1,6 @@
+jest.mock('../src/services/segmentationService', () => ({
+  segmentLesion: jest.fn(),
+}));
 import { Buffer } from 'buffer';
 import * as jpeg from 'jpeg-js';
 import RNFS from 'react-native-fs';

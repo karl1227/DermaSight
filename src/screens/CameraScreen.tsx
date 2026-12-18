@@ -99,10 +99,12 @@ export const CameraScreen: React.FC<Props> = ({ navigation, route }) => {
   const [captureStage, setCaptureStage] = useState('');
   const [captureError, setCaptureError] = useState('');
   const captureRequest = useRef(0);
+  const acceptedCaptureRequest = useRef(0);
   const captureInFlight = useRef(false);
   const mounted = useRef(true);
   const invalidateCapture = useCallback(() => {
     captureRequest.current++;
+    acceptedCaptureRequest.current = 0;
   }, []);
   useEffect(() => {
     mounted.current = true;
@@ -124,6 +126,19 @@ export const CameraScreen: React.FC<Props> = ({ navigation, route }) => {
   );
   const insets = useSafeAreaInsets();
   const isFocused = useIsFocused();
+  const focused = useRef(isFocused);
+  focused.current = isFocused;
+  useEffect(() => {
+    if (!isFocused) {
+      invalidateCapture();
+      captureInFlight.current = false;
+      setCaptured(null);
+      setCapturePrepared(null);
+      setCaptureError('');
+      setCaptureStage('');
+      setLoading(false);
+    }
+  }, [isFocused, invalidateCapture]);
   const { resize } = useResizePlugin();
   // Shared values keep the previous live-frame signature on the frame-processor runtime.
   const previousSignature = useSharedValue<number[]>([]);
@@ -228,7 +243,8 @@ export const CameraScreen: React.FC<Props> = ({ navigation, route }) => {
   }, []);
 
   const retakeCapture = () => {
-    captureRequest.current++;
+    invalidateCapture();
+    setCaptureStage('');
     captureInFlight.current = false;
     setCaptured(null);
     setCapturePrepared(null);
@@ -236,8 +252,9 @@ export const CameraScreen: React.FC<Props> = ({ navigation, route }) => {
     setLoading(false);
   };
   const navigateToConfirm = async (image: CapturedImage) => {
-    if (!mounted.current || !isFocused) return;
+    if (!mounted.current || !focused.current) return;
     const requestId = ++captureRequest.current;
+    acceptedCaptureRequest.current = 0;
     setCaptured(image);
     setCapturePrepared(null);
     setCaptureError('');
@@ -254,10 +271,20 @@ export const CameraScreen: React.FC<Props> = ({ navigation, route }) => {
           if (mounted.current && captureRequest.current === requestId)
             setCaptureStage(stage);
         },
-        () => !mounted.current || captureRequest.current !== requestId,
+        () =>
+          !mounted.current ||
+          !focused.current ||
+          captureRequest.current !== requestId,
+        { entry: image.entry ?? 'camera' },
       );
-      if (mounted.current && captureRequest.current === requestId)
+      if (
+        mounted.current &&
+        focused.current &&
+        captureRequest.current === requestId
+      ) {
+        acceptedCaptureRequest.current = requestId;
         setCapturePrepared(prepared);
+      }
     } catch (error) {
       if (mounted.current && captureRequest.current === requestId)
         setCaptureError(
@@ -267,13 +294,16 @@ export const CameraScreen: React.FC<Props> = ({ navigation, route }) => {
         );
     }
   };
+  const previewRequestId = captureRequest.current;
   const openPreparedReview = () => {
     if (
+      previewRequestId !== captureRequest.current ||
       !captured ||
       !capturePrepared ||
       captureError ||
       !mounted.current ||
-      !isFocused
+      !focused.current ||
+      acceptedCaptureRequest.current !== captureRequest.current
     )
       return;
     const captureId = secureId();
@@ -284,7 +314,7 @@ export const CameraScreen: React.FC<Props> = ({ navigation, route }) => {
       capturePrepared,
     );
     const image = captured;
-    captureRequest.current++;
+    invalidateCapture();
     captureInFlight.current = false;
     setLightMode(mode => (mode === 'on' ? 'auto' : mode));
     setCaptured(null);
@@ -585,7 +615,7 @@ export const CameraScreen: React.FC<Props> = ({ navigation, route }) => {
 
               <View style={styles.bottomGuide}>
                 <Text style={styles.guideText}>
-                  Place lesion inside frame & hold steady
+                  Centre one lesion inside the frame & hold steady
                 </Text>
               </View>
 
@@ -613,12 +643,13 @@ export const CameraScreen: React.FC<Props> = ({ navigation, route }) => {
                   original={capturePrepared.originalImage}
                   selected={capturePrepared.image}
                   bounds={capturePrepared.lesionBounds}
+                  regions={capturePrepared.lesionRegions}
                   cropped={capturePrepared.cropped}
                   size={Math.min(
                     previewSize.width || 300,
                     previewSize.height || 300,
                   )}
-                  mode="crop"
+                  mode={capturePrepared.lesionBounds ? 'highlight' : 'crop'}
                   onComplete={openPreparedReview}
                   onError={() =>
                     setCaptureError(
@@ -636,15 +667,37 @@ export const CameraScreen: React.FC<Props> = ({ navigation, route }) => {
               {!capturePrepared && !captureError && (
                 <ActivityIndicator color={Colors.white} size="large" />
               )}
-              <Text style={styles.captureStage}>
-                {captureError || captureStage}
-              </Text>
-              <AppButton
-                label="Retake Image"
-                variant="outline"
-                onPress={retakeCapture}
-                fullWidth={false}
-              />
+              <View
+                style={
+                  captureError
+                    ? styles.captureErrorCard
+                    : styles.captureFeedback
+                }
+                accessibilityRole={captureError ? 'alert' : undefined}
+              >
+                {captureError ? (
+                  <Text style={styles.captureErrorTitle}>
+                    {captured?.entry === 'gallery'
+                      ? 'Choose a clearer photo'
+                      : 'Please retake the photo'}
+                  </Text>
+                ) : null}
+                <Text
+                  style={
+                    captureError
+                      ? styles.captureErrorMessage
+                      : styles.captureStage
+                  }
+                >
+                  {captureError || captureStage}
+                </Text>
+                <AppButton
+                  label="Retake Image"
+                  variant={captureError ? 'primary' : 'outline'}
+                  onPress={retakeCapture}
+                  fullWidth={Boolean(captureError)}
+                />
+              </View>
             </View>
           )}
           {!captured && (
@@ -716,6 +769,27 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 16,
     padding: 12,
+  },
+  captureFeedback: { alignItems: 'center', gap: Spacing.base },
+  captureErrorCard: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: Colors.white,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.primaryLight,
+    padding: Spacing.lg,
+    gap: Spacing.md,
+  },
+  captureErrorTitle: {
+    color: Colors.primaryDark,
+    fontSize: Typography.lg,
+    fontWeight: Typography.bold,
+  },
+  captureErrorMessage: {
+    color: Colors.textPrimary,
+    fontSize: Typography.base,
+    lineHeight: 24,
   },
   captureStage: {
     color: Colors.white,

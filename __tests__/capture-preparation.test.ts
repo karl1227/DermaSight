@@ -4,7 +4,10 @@ import {
   assessImageQuality,
   isOriginalJpegSource,
 } from '../src/services/imageProcessingService';
-import { createAutomaticAreaOfInterest } from '../src/services/segmentationService';
+import {
+  segmentLesion,
+  createAutomaticAreaOfInterest,
+} from '../src/services/segmentationService';
 import { runPreprocessing } from '../src/services/preprocessingService';
 
 jest.mock('react-native-image-resizer', () => ({
@@ -28,6 +31,7 @@ jest.mock('../src/services/imageProcessingService', () => ({
 }));
 jest.mock('../src/services/segmentationService', () => ({
   createAutomaticAreaOfInterest: jest.fn(),
+  segmentLesion: jest.fn(),
 }));
 jest.mock('../src/services/preprocessingService', () => ({
   runPreprocessing: jest.fn(),
@@ -60,6 +64,18 @@ test('skin rejection blocks preprocessing without running U-Net', async () => {
   );
   expect(quality).toHaveBeenCalledTimes(1);
   expect(aoi).not.toHaveBeenCalled();
+  expect(preprocessing).not.toHaveBeenCalled();
+});
+test('low-detail gallery photos get upload-specific guidance before any detection or classification', async () => {
+  quality.mockResolvedValue({
+    metrics: { brightness: 120, sharpness: 0.5, width: 559, height: 504 },
+  });
+  await expect(
+    prepareCapture(source, undefined, jest.fn(), () => false, {
+      entry: 'gallery',
+    }),
+  ).rejects.toThrow('Select a clearer original photo');
+  expect(segmentLesion).not.toHaveBeenCalled();
   expect(preprocessing).not.toHaveBeenCalled();
 });
 test.each([
@@ -154,4 +170,113 @@ test('non-JPEG or inaccessible original keeps native format conversion', async (
     { filePath: '/normalized.jpg', mimeType: 'image/jpeg' },
     expect.any(Function),
   );
+});
+
+const galleryBounds = { left: 0.25, top: 0.2, right: 0.75, bottom: 0.8 };
+test('gallery segmentation highlights a normalized preview without changing classifier input or cropping', async () => {
+  (segmentLesion as jest.Mock).mockResolvedValue({
+    lesionDetected: true,
+    coveragePercent: 20,
+    bounds: galleryBounds,
+  });
+  const result = await prepareCapture(
+    source,
+    undefined,
+    jest.fn(),
+    () => false,
+    { entry: 'gallery' },
+  );
+  expect(segmentLesion).toHaveBeenCalledWith(
+    { filePath: '/normalized.jpg', mimeType: 'image/jpeg' },
+    { isCancelled: expect.any(Function) },
+  );
+  expect(result.lesionBounds).toEqual(galleryBounds);
+  expect(result.originalImage.path).toBe('/normalized.jpg');
+  expect(result.image.path).toBe(source.filePath);
+  expect(preprocessing).toHaveBeenCalledWith(
+    { filePath: source.filePath, mimeType: 'image/jpeg' },
+    expect.any(Function),
+  );
+  expect(result.cropped).toBe(false);
+  expect(aoi).not.toHaveBeenCalled();
+});
+test.each(['missing', 'runtime', 'whole-frame', 'invalid'])(
+  'gallery %s segmentation falls back without blocking classification',
+  async kind => {
+    const segment = segmentLesion as jest.Mock;
+    if (kind === 'runtime')
+      segment.mockRejectedValueOnce(new Error('native failure'));
+    else
+      segment.mockResolvedValueOnce({
+        lesionDetected: kind !== 'missing',
+        coveragePercent: kind === 'whole-frame' ? 99 : 20,
+        bounds:
+          kind === 'invalid'
+            ? { ...galleryBounds, left: NaN }
+            : kind === 'missing'
+            ? undefined
+            : galleryBounds,
+      });
+    const result = await prepareCapture(
+      source,
+      undefined,
+      jest.fn(),
+      () => false,
+      { entry: 'gallery' },
+    );
+    expect(result.lesionBounds).toBeUndefined();
+    expect(result.image.path).toBe(source.filePath);
+    expect(result.cropped).toBe(false);
+    expect(preprocessing).toHaveBeenCalledTimes(1);
+  },
+);
+test('camera uses segmentation for a visual highlight while preserving the original classifier photo', async () => {
+  (segmentLesion as jest.Mock).mockResolvedValue({
+    lesionDetected: true,
+    coveragePercent: 20,
+    bounds: galleryBounds,
+  });
+  const result = await prepareCapture(
+    source,
+    undefined,
+    jest.fn(),
+    () => false,
+    { entry: 'camera' },
+  );
+  expect(segmentLesion).toHaveBeenCalledTimes(1);
+  expect(result.lesionBounds).toEqual(galleryBounds);
+  expect(result.image.path).toBe(source.filePath);
+  expect(result.cropped).toBe(false);
+  expect(preprocessing).toHaveBeenCalledWith(
+    { filePath: source.filePath, mimeType: 'image/jpeg' },
+    expect.any(Function),
+  );
+});
+test('camera segmentation failure does not reject an otherwise usable photo', async () => {
+  (segmentLesion as jest.Mock).mockRejectedValueOnce(
+    new Error('segmentation unavailable'),
+  );
+  const result = await prepareCapture(
+    source,
+    undefined,
+    jest.fn(),
+    () => false,
+    { entry: 'camera' },
+  );
+  expect(result.lesionBounds).toBeUndefined();
+  expect(result.image.path).toBe(source.filePath);
+  expect(preprocessing).toHaveBeenCalledTimes(1);
+});
+test('gallery cancellation during segmentation cannot prepare a stale classifier tensor', async () => {
+  let cancelled = false;
+  (segmentLesion as jest.Mock).mockImplementationOnce(async () => {
+    cancelled = true;
+    return { lesionDetected: false };
+  });
+  await expect(
+    prepareCapture(source, undefined, jest.fn(), () => cancelled, {
+      entry: 'gallery',
+    }),
+  ).rejects.toThrow('cancelled');
+  expect(preprocessing).not.toHaveBeenCalled();
 });

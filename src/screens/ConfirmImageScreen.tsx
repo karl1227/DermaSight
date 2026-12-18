@@ -59,7 +59,7 @@ export const ConfirmImageScreen: React.FC<Props> = ({ navigation, route }) => {
     const requestId = ++request.current;
     acceptedRequest.current = 0;
     const isActive = () => active && request.current === requestId;
-    setViewMode('crop');
+    setViewMode('highlight');
     setIsPreparing(true);
     setPrepared(null);
     setError(null);
@@ -90,6 +90,7 @@ export const ConfirmImageScreen: React.FC<Props> = ({ navigation, route }) => {
           if (isActive()) setStage(value);
         },
         () => !isActive(),
+        { entry: imageEntry ?? 'camera' },
       )
         .then(value => {
           if (isActive()) {
@@ -114,6 +115,7 @@ export const ConfirmImageScreen: React.FC<Props> = ({ navigation, route }) => {
       interaction.cancel();
     };
   }, [
+    imageEntry,
     imageData,
     imageMeta,
     imagePath,
@@ -177,7 +179,10 @@ export const ConfirmImageScreen: React.FC<Props> = ({ navigation, route }) => {
           </View>
         </View>
 
-        {/* Image preview; quality and automatic cropping still run locally. */}
+        <Text style={styles.singleLesionHint}>
+          One lesion per screening. Use a clear photo with the lesion centred.
+        </Text>
+        {/* Highlights are visual only; the full image remains the classifier input. */}
         <View style={styles.imageWrapper}>
           {prepared && original ? (
             <LesionRegionPreview
@@ -185,6 +190,7 @@ export const ConfirmImageScreen: React.FC<Props> = ({ navigation, route }) => {
               original={original}
               selected={prepared.image}
               bounds={bounds}
+              regions={prepared.lesionRegions}
               cropped={prepared.cropped}
               size={IMAGE_SIZE}
               mode={viewMode}
@@ -235,8 +241,25 @@ export const ConfirmImageScreen: React.FC<Props> = ({ navigation, route }) => {
           <View style={styles.retakeSuggestion} accessibilityRole="alert">
             <Text style={styles.retakeSuggestionText}>{error}</Text>
           </View>
+        ) : prepared && !bounds ? (
+          <View style={styles.retakeSuggestion}>
+            <Text style={styles.retakeSuggestionText}>
+              No reliable lesion highlight was found. You can retake a closer,
+              centred photo or analyse the original image without a box.
+            </Text>
+          </View>
         ) : null}
 
+        {(prepared?.lesionRegions?.length ?? 0) > 1 && (
+          <View style={styles.retakeSuggestion}>
+            <Text style={styles.retakeSuggestionText}>
+              {prepared!.lesionRegions!.length} suggested regions are
+              highlighted. This screening gives one prediction for the photo,
+              not one per box. For a specific lesion, take a clear close-up of
+              that lesion.
+            </Text>
+          </View>
+        )}
         {/* Action buttons */}
         <AppButton
           label="Analyze Image"
@@ -255,6 +278,19 @@ export const ConfirmImageScreen: React.FC<Props> = ({ navigation, route }) => {
               imagePath: prepared.image.path,
               imageType: 'image/jpeg',
               preprocessingId: prepared.preprocessing.id,
+              ...(prepared.lesionBounds
+                ? {
+                    lesionHighlight: {
+                      uri: prepared.originalImage.uri,
+                      width: prepared.originalImage.width,
+                      height: prepared.originalImage.height,
+                      bounds: prepared.lesionBounds,
+                      ...(prepared.lesionRegions?.length
+                        ? { regions: prepared.lesionRegions }
+                        : {}),
+                    },
+                  }
+                : {}),
             });
           }}
           size="lg"
@@ -309,6 +345,12 @@ const styles = StyleSheet.create({
   },
   scroll: { flex: 1 },
   scrollContent: { padding: Spacing.xl, paddingBottom: Spacing.xxxl },
+  singleLesionHint: {
+    fontSize: Typography.sm,
+    color: Colors.primaryDark,
+    lineHeight: 20,
+    marginBottom: Spacing.md,
+  },
   imageWrapper: {
     position: 'relative',
     marginBottom: Spacing.xl,

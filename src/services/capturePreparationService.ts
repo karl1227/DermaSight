@@ -1,3 +1,4 @@
+import { deduplicateLesionBounds } from './regionCandidates';
 import ImageResizer from 'react-native-image-resizer';
 import { CAPTURE_INPUT_VERSION } from '../config/capture';
 import { CLASSIFIER_INPUT_SIZE } from '../config/classifier';
@@ -9,6 +10,7 @@ import {
   type CroppedImage,
   type NormalizedCrop,
 } from './imageProcessingService';
+import { segmentLesion } from './segmentationService';
 import { validateSkin } from './skinValidationService';
 import {
   runPreprocessing,
@@ -23,18 +25,24 @@ export interface PreparedCapture {
   validationMethod: 'appearance' | 'model';
   originalImage: CroppedImage;
   lesionBounds?: NormalizedCrop;
+  lesionRegions?: NormalizedCrop[];
 }
 
-function assertUsableQuality(metrics: {
-  brightness: number;
-  sharpness: number;
-  width: number;
-  height: number;
-}) {
+function assertUsableQuality(
+  metrics: {
+    brightness: number;
+    sharpness: number;
+    width: number;
+    height: number;
+  },
+  entry?: 'camera' | 'gallery',
+) {
   const { brightness, sharpness, width, height } = metrics;
   if (width < CLASSIFIER_INPUT_SIZE || height < CLASSIFIER_INPUT_SIZE)
     throw new Error(
-      'The image is too small. Capture a closer, higher-resolution photo.',
+      entry === 'gallery'
+        ? 'The image is too small. Select the original full-resolution photo, not a thumbnail or screenshot.'
+        : 'The image is too small. Capture a closer, higher-resolution photo.',
     );
   if (brightness < 35)
     throw new Error('The image is too dark. Use even lighting and retake it.');
@@ -44,7 +52,9 @@ function assertUsableQuality(metrics: {
     );
   if (sharpness < 2)
     throw new Error(
-      'The image is too blurred or lacks usable detail. Focus on the lesion and retake it.',
+      entry === 'gallery'
+        ? 'The image is too blurred or lacks usable detail. Select a clearer original photo with visible lesion detail. Enlarging a pixelated image cannot restore missing detail.'
+        : 'The image is too blurred or lacks usable detail. Focus on the lesion and retake it.',
     );
 }
 
@@ -54,6 +64,7 @@ export async function prepareCapture(
   metadata: ImageMetadata | undefined,
   onStage: (stage: string) => void,
   isCancelled: () => boolean = () => false,
+  options: { entry?: 'camera' | 'gallery' } = {},
 ): Promise<PreparedCapture> {
   const checkActive = () => {
     if (isCancelled()) throw new Error('Capture cancelled.');
@@ -101,10 +112,9 @@ export async function prepareCapture(
     height: Math.min(metadata?.height ?? image.height, image.height),
     fileSize: image.fileSize,
   });
-  assertUsableQuality(quality.metrics);
+  assertUsableQuality(quality.metrics, options.entry);
   checkActive();
-  // Presentation baseline: use the full photo for both camera and
-  // gallery. U-Net segmentation and automatic ROI cropping are disabled.
+  // Both entry points continue to classify the full photo; no ROI cropping.
   onStage('Checking for skin');
   const validationMethod = await validateSkin(normalizedSource, 'capture');
   checkActive();
@@ -125,6 +135,28 @@ export async function prepareCapture(
           fileSize: metadata?.fileSize ?? 0, // Unknown original byte size; do not reuse the converted file size.
         }
       : image;
+  let lesionBounds: NormalizedCrop | undefined;
+  let lesionRegions: NormalizedCrop[] | undefined;
+  if (options.entry === 'gallery' || options.entry === 'camera') {
+    onStage('Locating lesion');
+    try {
+      // Use the bounded, orientation-normalized preview for mask coordinates.
+      // Classifier pixels remain untouched, regardless of segmentation.
+      const region =
+        options.entry === 'camera'
+          ? await segmentLesion(normalizedSource, { camera: true, isCancelled })
+          : await segmentLesion(normalizedSource, { isCancelled });
+      if (region.lesionDetected && region.coveragePercent < 85) {
+        lesionRegions = deduplicateLesionBounds(
+          region.regions ?? (region.bounds ? [region.bounds] : []),
+        );
+        lesionBounds = lesionRegions[0];
+      }
+    } catch {
+      // A missing/failed segmentation must not block an otherwise usable photo.
+    }
+    checkActive();
+  }
   onStage('Preparing for analysis');
   const preprocessing = await runPreprocessing(
     { filePath: analysisImage.path, mimeType: 'image/jpeg' },
@@ -137,7 +169,8 @@ export async function prepareCapture(
     preprocessing,
     cropped: false,
     validationMethod,
-    originalImage: analysisImage,
-    lesionBounds: undefined,
+    originalImage: lesionBounds ? image : analysisImage,
+    lesionBounds,
+    lesionRegions,
   };
 }

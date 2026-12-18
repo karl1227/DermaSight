@@ -18,10 +18,12 @@ type Props = {
   original: CroppedImage;
   selected: CroppedImage;
   bounds?: NormalizedCrop;
+  regions?: NormalizedCrop[];
   cropped: boolean;
   size: number;
   mode: 'crop' | 'highlight';
   animate?: boolean;
+  outlineColor?: string;
   onComplete?: () => void;
   onError?: () => void;
 };
@@ -43,20 +45,27 @@ export function validLesionBounds(
   );
 }
 
-/** Animate actual model bounds, then reveal the already validated crop. */
+/** Animate model bounds; gallery highlight mode keeps the original photo. */
 export function LesionRegionPreview({
   original,
   selected,
   bounds,
+  regions,
   cropped,
   size,
   mode,
   animate = true,
+  outlineColor = Colors.accent,
   onComplete,
   onError,
 }: Props) {
-  const hasRegion = validLesionBounds(bounds);
-  const [intro, setIntro] = useState(animate && cropped && hasRegion);
+  const boxes = (regions?.length ? regions : bounds ? [bounds] : []).filter(
+    validLesionBounds,
+  );
+  const hasRegion = boxes.length > 0;
+  const [intro, setIntro] = useState(
+    animate && hasRegion && (cropped || mode === 'highlight'),
+  );
   const completion = useRef(onComplete);
   completion.current = onComplete;
   const completed = useRef(false);
@@ -118,19 +127,31 @@ export function LesionRegionPreview({
         isInteraction: false,
       }),
       Animated.delay(650),
-      Animated.timing(cropFade, {
-        toValue: 1,
-        duration: 650,
-        easing: Easing.inOut(Easing.cubic),
-        useNativeDriver: true,
-        isInteraction: false,
-      }),
+      ...(cropped
+        ? [
+            Animated.timing(cropFade, {
+              toValue: 1,
+              duration: 650,
+              easing: Easing.inOut(Easing.cubic),
+              useNativeDriver: true,
+              isInteraction: false,
+            }),
+          ]
+        : []),
     ]);
     animation.start(({ finished }) => {
       if (finished) setIntro(false);
     });
     return () => animation.stop();
-  }, [intro, motionAllowed, originalLoaded, cropLoaded, outline, cropFade]);
+  }, [
+    intro,
+    motionAllowed,
+    originalLoaded,
+    cropLoaded,
+    outline,
+    cropFade,
+    cropped,
+  ]);
 
   const fit = Math.min(size / original.width, size / original.height);
   const width = original.width * fit;
@@ -145,27 +166,52 @@ export function LesionRegionPreview({
         resizeMode="contain"
         onLoad={() => {
           setOriginalLoaded(true);
-          if (!intro) setCropLoaded(true);
+          if (!intro || !cropped) setCropLoaded(true);
         }}
         onError={imageFailed}
       />
-      {showOriginal && hasRegion && (
-        <Animated.View
-          testID="lesion-region-outline"
-          pointerEvents="none"
-          style={[
-            styles.outline,
-            {
-              left: (size - width) / 2 + bounds.left * width,
-              top: (size - height) / 2 + bounds.top * height,
-              width: (bounds.right - bounds.left) * width,
-              height: (bounds.bottom - bounds.top) * height,
-              opacity: outlineOpacity,
-            },
-          ]}
-        />
-      )}
-      {intro && (
+      {showOriginal &&
+        boxes.map((box, index) => {
+          // Keep a visible two-point gap at any preview size. This only expands
+          // the drawn rectangle; stored detection bounds and model input stay unchanged.
+          const left = Math.max(0, box.left * width - 2);
+          const top = Math.max(0, box.top * height - 2);
+          const right = Math.min(width, box.right * width + 2);
+          const bottom = Math.min(height, box.bottom * height + 2);
+          return (
+            <Animated.View
+              key={`${index}-${box.left}-${box.top}`}
+              testID="lesion-region-outline"
+              pointerEvents="none"
+              style={[
+                styles.outline,
+                {
+                  borderColor: outlineColor,
+                  backgroundColor: 'transparent',
+                },
+                {
+                  left: (size - width) / 2 + left,
+                  top: (size - height) / 2 + top,
+                  width: right - left,
+                  height: bottom - top,
+                  opacity: outlineOpacity,
+                },
+              ]}
+            >
+              {boxes.length > 1 && (
+                <View
+                  style={[
+                    styles.regionLabel,
+                    { backgroundColor: outlineColor },
+                  ]}
+                >
+                  <Text style={styles.regionNumber}>{index + 1}</Text>
+                </View>
+              )}
+            </Animated.View>
+          );
+        })}
+      {intro && cropped && (
         <Animated.View
           pointerEvents="none"
           style={[styles.crop, { opacity: cropFade }]}
@@ -181,7 +227,7 @@ export function LesionRegionPreview({
       )}
       {intro && originalLoaded && cropLoaded && (
         <View pointerEvents="none" style={styles.badge}>
-          <Text style={styles.badgeText}>Highlighting selected region…</Text>
+          <Text style={styles.badgeText}>Highlighting suggested region…</Text>
         </View>
       )}
     </View>
@@ -193,9 +239,17 @@ const styles = StyleSheet.create({
     position: 'absolute',
     borderWidth: 2,
     borderColor: Colors.accent,
-    backgroundColor: 'rgba(0,201,177,0.15)',
-    borderRadius: 8,
+    backgroundColor: 'transparent',
+    borderRadius: 0,
   },
+  regionLabel: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    borderBottomRightRadius: 5,
+    paddingHorizontal: 3,
+  },
+  regionNumber: { color: Colors.white, fontSize: 10, fontWeight: '700' },
   crop: {
     position: 'absolute',
     top: 0,

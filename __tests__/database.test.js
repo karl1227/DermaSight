@@ -227,3 +227,23 @@ test('account onboarding completion is persistent and isolated by account ID', a
   await db.setAccountOnboarding('new-account', false);
   expect(await db.accountNeedsOnboarding('new-account')).toBe(false);
 });
+
+test('optional highlight metadata survives saving and reload without changing ownership or the original image', async () => {
+  const db = require('../src/database/database');
+  const owner = { kind: 'guest', id: await db.createGuestSession() };
+  const metadata = JSON.stringify({
+    uri: '/local/highlight.jpg',
+    width: 600,
+    height: 450,
+    bounds: { left: 0.2, top: 0.2, right: 0.7, bottom: 0.8 },
+  });
+  const id = await db.insertScreening(
+    { ...record('annotated'), lesion_highlight: metadata },
+    owner,
+  );
+  const saved = await db.getScreeningById(id, owner);
+  expect(saved.lesion_highlight).toBe(metadata);
+  expect(saved.image_path).toBe('/local/sample.jpg');
+  const oldId = await db.insertScreening(record('no-annotation'), owner);
+  expect((await db.getScreeningById(oldId, owner)).lesion_highlight).toBeNull();
+});

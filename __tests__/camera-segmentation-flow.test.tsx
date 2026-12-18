@@ -109,6 +109,7 @@ test('capture validates the full photo and hands Review the unchanged prepared i
     expect.any(Object),
     expect.any(Function),
     expect.any(Function),
+    { entry: 'camera' },
   );
   expect(navigation.push).not.toHaveBeenCalled();
   expect(tree.root.findByType(LesionRegionPreview).props.selected).toBe(
@@ -284,4 +285,90 @@ test('continuous light remains off after opening Review and camera releases when
     ),
   );
   expect(tree.root.findAll(node => node.props.photo === true)).toHaveLength(0);
+});
+
+async function retakeFrozenPhoto() {
+  const { AppButton } = require('../src/components/AppButton');
+  await act(async () =>
+    tree.root
+      .findAllByType(AppButton)
+      .find((node: any) => node.props.label === 'Retake Image')!
+      .props.onPress(),
+  );
+}
+test.each(['camera', 'gallery'])(
+  '%s revalidates repeated photos, rejects the next non-skin photo, and never reuses the old preview callback',
+  async entry => {
+    const prepare = prepareCapture as jest.Mock;
+    prepare.mockReset();
+    prepare
+      .mockResolvedValueOnce(prepared)
+      .mockRejectedValueOnce(new Error('Skin could not be confirmed.'))
+      .mockResolvedValueOnce({
+        ...prepared,
+        preprocessing: { id: 'new-tensor' },
+      });
+    const { launchImageLibrary } = require('react-native-image-picker');
+    launchImageLibrary.mockResolvedValue({
+      assets: [
+        {
+          uri: 'file:///same.jpg',
+          type: 'image/jpeg',
+          width: 1000,
+          height: 800,
+        },
+      ],
+    });
+    await mount();
+    const capture = () =>
+      button(
+        entry === 'camera' ? 'Capture image' : 'Open gallery',
+      ).props.onPress();
+    await act(async () => capture());
+    const staleComplete =
+      tree.root.findByType(LesionRegionPreview).props.onComplete;
+    await retakeFrozenPhoto();
+    await act(async () => capture());
+    expect(tree.root.findAllByType(LesionRegionPreview)).toHaveLength(0);
+    await act(async () => staleComplete());
+    expect(navigation.push).not.toHaveBeenCalled();
+    await retakeFrozenPhoto();
+    await act(async () => capture());
+    await act(async () => staleComplete());
+    expect(navigation.push).not.toHaveBeenCalled();
+    expect(prepare).toHaveBeenCalledTimes(3);
+    for (const call of prepare.mock.calls) expect(call[4]).toEqual({ entry });
+    await act(async () =>
+      tree.root.findByType(LesionRegionPreview).props.onComplete(),
+    );
+    expect(navigation.push).toHaveBeenCalledTimes(1);
+  },
+);
+test('leaving the camera while checks are pending invalidates their result', async () => {
+  let finish!: (value: any) => void;
+  (prepareCapture as jest.Mock).mockReset().mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finish = resolve;
+      }),
+  );
+  await mount();
+  await act(async () => {
+    button('Capture image').props.onPress();
+  });
+  mockCameraFocused = false;
+  await act(async () =>
+    tree.update(
+      <CameraScreen navigation={navigation} route={{ params } as any} />,
+    ),
+  );
+  await act(async () => finish(prepared));
+  mockCameraFocused = true;
+  await act(async () =>
+    tree.update(
+      <CameraScreen navigation={navigation} route={{ params } as any} />,
+    ),
+  );
+  expect(tree.root.findAllByType(LesionRegionPreview)).toHaveLength(0);
+  expect(navigation.push).not.toHaveBeenCalled();
 });
