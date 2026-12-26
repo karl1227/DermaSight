@@ -1,7 +1,7 @@
 ﻿import type { LesionClass } from '../types';
 
-// DermaSight 52% ConvNeXtBase + 48% EfficientNetV2M FP16 ensemble TFLite export
-// (300x300 RGB 0-255 input, 7-class softmax, built-in TFLite ops only).
+// DermaSight ensemble FP16 EfficientNet TFLite export
+// (300x300 RGB 0-255 input, 7-class softmax).
 // Reported dataset accuracy is separate from per-image probability; never force an output score.
 export const CLASSIFIER_MODEL_SHA256 =
   'dbf6e65668200446a3b418a67e20b8b2e8ffa0991b0634b62333bc89ebfd8b07';

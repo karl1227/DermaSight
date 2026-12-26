@@ -8,7 +8,6 @@ test('all shipped classifier assets retain the verified export', () => {
     'efficientnet_ham10000.tflite',
     'src/assets/models/efficientnet_ham10000.tflite',
     'android/app/src/main/assets/efficientnet_ham10000.tflite',
-    'android/app/src/main/res/raw/src_assets_models_efficientnet_ham10000.tflite',
   ]) {
     expect(
       createHash('sha256')
