@@ -87,3 +87,10 @@ backend/data/
 backend/.env
 *.db-wal
 *.db-shm
+
+# Large classifier TFLite model (>100 MB GitHub limit; host via GitHub Releases
+# and install locally with `node scripts/install-classifier-model.mjs <path>`)
+efficientnet_ham10000.tflite
+src/assets/models/efficientnet_ham10000.tflite
+android/app/src/main/assets/efficientnet_ham10000.tflite
+android/app/src/main/res/raw/src_assets_models_efficientnet_ham10000.tflite

@@ -68,9 +68,9 @@ const expected = [
   'Vascular Lesions',
 ];
 beforeEach(() => jest.clearAllMocks());
-test('the shared classifier configuration pins the verified EfficientNetV2S export and label order', () => {
+test('the shared classifier configuration pins the verified ensemble FP16 export and label order', () => {
   expect(CLASSIFIER_MODEL_SHA256).toBe(
-    '4d991007070c3793917d2181b18299fd7e05b12c1314cecedfd0b0506752466b',
+    'dbf6e65668200446a3b418a67e20b8b2e8ffa0991b0634b62333bc89ebfd8b07',
   );
   expect(CLASSIFIER_LABELS).toEqual(expected);
 });
