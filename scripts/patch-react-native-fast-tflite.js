@@ -10,23 +10,35 @@ const packageDir = path.join(
 
 if (!fs.existsSync(packageDir)) process.exit(0);
 
-const hpp = path.join(packageDir, 'cpp', 'HybridTfliteModule.hpp');
-let contents = fs.readFileSync(hpp, 'utf8');
-if (!contents.includes('createModelFromFile')) {
-  contents = contents.replace(
-    '              const std::vector<TensorflowModelDelegate>& delegates) override;',
-    '              const std::vector<TensorflowModelDelegate>& delegates) override;\n' +
-      '  std::shared_ptr<HybridTfliteModelSpec>\n' +
-      '  createModelFromFile(const std::string& path,\n' +
-      '                      const std::vector<TensorflowModelDelegate>& delegates) override;',
-  );
-  fs.writeFileSync(hpp, contents);
+function read(relative) {
+  return fs.readFileSync(path.join(packageDir, relative), 'utf8');
 }
 
-const cpp = path.join(packageDir, 'cpp', 'HybridTfliteModule.cpp');
-contents = fs.readFileSync(cpp, 'utf8');
+function write(relative, contents) {
+  fs.writeFileSync(path.join(packageDir, relative), contents);
+}
+
+let contents = read('cpp/HybridTfliteModule.hpp').replace(/`r`n/g, '\n');
+contents = contents.replace(
+  /^[ \t]*std::shared_ptr<HybridTfliteModelSpec>[ \t]*\r?\n[ \t]*createModelFromFile\([\s\S]*?;\r?\n/gm,
+  '',
+);
+const moduleDeclaration =
+  '  std::shared_ptr<HybridTfliteModelSpec>\n' +
+  '  createModelFromFile(const std::string& path,\n' +
+  '                      const std::vector<TensorflowModelDelegate>& delegates) override;\n';
 if (!contents.includes('createModelFromFile')) {
-  const addition =
+  contents = contents.replace(
+    '              const std::vector<TensorflowModelDelegate>& delegates) override;\n',
+    '              const std::vector<TensorflowModelDelegate>& delegates) override;\n' +
+      moduleDeclaration,
+  );
+}
+write('cpp/HybridTfliteModule.hpp', contents);
+
+contents = read('cpp/HybridTfliteModule.cpp').replace(/`r`n/g, '\n');
+if (!contents.includes('HybridTfliteModule::createModelFromFile(')) {
+  const implementation =
     '\nstd::shared_ptr<HybridTfliteModelSpec>\n' +
     'HybridTfliteModule::createModelFromFile(\n' +
     '    const std::string& path,\n' +
@@ -48,71 +60,56 @@ if (!contents.includes('createModelFromFile')) {
     '  }\n' +
     '  return std::make_shared<HybridTfliteModel>(interpreter, nullptr, delegates);\n' +
     '}\n';
-  contents = contents.replace('\n} // namespace margelo::nitro::tflite\n', addition + '\n} // namespace margelo::nitro::tflite\n');
-  fs.writeFileSync(cpp, contents);
-}
-
-const generatedHpp = path.join(
-  packageDir,
-  'nitrogen',
-  'generated',
-  'shared',
-  'c++',
-  'HybridTfliteModuleSpec.hpp',
-);
-contents = fs.readFileSync(generatedHpp, 'utf8');
-contents = contents.replace(/`r`n/g, '\n');
-if (!contents.includes('createModelFromFile')) {
   contents = contents.replace(
-    '      virtual std::shared_ptr<HybridTfliteModelSpec> createModel(const std::shared_ptr<ArrayBuffer>& modelData, const std::vector<TensorflowModelDelegate>& delegates) = 0;',
-    '      virtual std::shared_ptr<HybridTfliteModelSpec> createModel(const std::shared_ptr<ArrayBuffer>& modelData, const std::vector<TensorflowModelDelegate>& delegates) = 0;\n' +
-      '      virtual std::shared_ptr<HybridTfliteModelSpec> createModelFromFile(const std::string& path, const std::vector<TensorflowModelDelegate>& delegates) = 0;',
+    '\n} // namespace margelo::nitro::tflite\n',
+    implementation + '\n} // namespace margelo::nitro::tflite\n',
   );
 }
-fs.writeFileSync(generatedHpp, contents);
+write('cpp/HybridTfliteModule.cpp', contents);
 
-const generatedCpp = path.join(
-  packageDir,
-  'nitrogen',
-  'generated',
-  'shared',
-  'c++',
-  'HybridTfliteModuleSpec.cpp',
+contents = read(
+  'nitrogen/generated/shared/c++/HybridTfliteModuleSpec.hpp',
+).replace(/`r`n/g, '\n');
+contents = contents.replace(
+  /^[ \t]*virtual std::shared_ptr<HybridTfliteModelSpec> createModelFromFile\([^\n]*\r?\n/gm,
+  '',
 );
-contents = fs.readFileSync(generatedCpp, 'utf8');
-if (!contents.includes('createModelFromFile')) {
+contents = contents.replace(
+  '      virtual std::shared_ptr<HybridTfliteModelSpec> createModel(const std::shared_ptr<ArrayBuffer>& modelData, const std::vector<TensorflowModelDelegate>& delegates) = 0;\n',
+  '      virtual std::shared_ptr<HybridTfliteModelSpec> createModel(const std::shared_ptr<ArrayBuffer>& modelData, const std::vector<TensorflowModelDelegate>& delegates) = 0;\n' +
+    '      virtual std::shared_ptr<HybridTfliteModelSpec> createModelFromFile(const std::string& path, const std::vector<TensorflowModelDelegate>& delegates) = 0;\n',
+);
+write('nitrogen/generated/shared/c++/HybridTfliteModuleSpec.hpp', contents);
+
+contents = read(
+  'nitrogen/generated/shared/c++/HybridTfliteModuleSpec.cpp',
+).replace(/`r`n/g, '\n');
+if (!contents.includes('"createModelFromFile"')) {
   contents = contents.replace(
-    '      prototype.registerHybridMethod("createModel", &HybridTfliteModuleSpec::createModel);',
+    '      prototype.registerHybridMethod("createModel", &HybridTfliteModuleSpec::createModel);\n',
     '      prototype.registerHybridMethod("createModel", &HybridTfliteModuleSpec::createModel);\n' +
-      '      prototype.registerHybridMethod("createModelFromFile", &HybridTfliteModuleSpec::createModelFromFile);',
+      '      prototype.registerHybridMethod("createModelFromFile", &HybridTfliteModuleSpec::createModelFromFile);\n',
   );
-  fs.writeFileSync(generatedCpp, contents);
 }
+write('nitrogen/generated/shared/c++/HybridTfliteModuleSpec.cpp', contents);
 
 for (const relative of [
   'src/loadTensorflowModel.ts',
   'lib/commonjs/loadTensorflowModel.js',
   'lib/module/loadTensorflowModel.js',
 ]) {
-  const file = path.join(packageDir, relative);
-  contents = fs.readFileSync(file, 'utf8');
-  if (!contents.includes('createModelFromFile')) {
-    const old = '  const data = await assetLoader.loadAsset(uri);\n';
-    const needle = relative.endsWith('.ts') ? old + '  return tfliteModule.createModel(data, delegates)\n' : old + '  return tfliteModule.createModel(data, delegates);\n';
-    const replacement =
-      old +
-      (relative.endsWith('.ts')
-        ? '  const data = await assetLoader.loadAsset(uri)\n'
-        : '  const data = await assetLoader.loadAsset(uri);\n');
-    // The first data line is already present; replace the return block separately.
-    const block = relative.endsWith('.ts')
-      ? '  const data = await assetLoader.loadAsset(uri)\n  return tfliteModule.createModel(data, delegates)'
-      : '  const data = await assetLoader.loadAsset(uri);\n  return tfliteModule.createModel(data, delegates);';
-    const direct =
-      relative.endsWith('.ts')
-        ? "  if (uri.startsWith('file://')) {\n    return tfliteModule.createModelFromFile(uri.slice(7), delegates)\n  }\n"
-        : "  if (uri.startsWith('file://')) {\n    return tfliteModule.createModelFromFile(uri.slice(7), delegates);\n  }\n";
-    contents = contents.replace(block, direct + block);
+  contents = read(relative);
+  if (!contents.includes("uri.startsWith('file://')")) {
+    const line = relative.endsWith('.ts')
+      ? '  const data = await assetLoader.loadAsset(uri)\n'
+      : '  const data = await assetLoader.loadAsset(uri);\n';
+    const direct = relative.endsWith('.ts')
+      ? "  if (uri.startsWith('file://')) {\n    return tfliteModule.createModelFromFile(uri.slice(7), delegates)\n  }\n"
+      : "  if (uri.startsWith('file://')) {\n    return tfliteModule.createModelFromFile(uri.slice(7), delegates);\n  }\n";
+    if (!contents.includes(line)) {
+      throw new Error(`Unable to patch file-based TFLite loading in ${relative}.`);
+    }
+    contents = contents.replace(line, direct + line);
   }
-  fs.writeFileSync(file, contents);
+  write(relative, contents);
 }
